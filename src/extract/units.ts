@@ -14,7 +14,7 @@ import type { Unit, UnitKind } from '../types.js';
 import { normalizeType, typeFingerprint } from './fingerprint.js';
 import { bodyHash } from './hash.js';
 
-export type ExtractedUnit = Omit<Unit, 'pkg' | 'importPath'>;
+export type ExtractedUnit = Omit<Unit, 'pkg'>;
 
 type FunctionLike = FunctionDeclaration | FunctionExpression | ArrowFunction | MethodDeclaration;
 

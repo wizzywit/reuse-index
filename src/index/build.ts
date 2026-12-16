@@ -72,7 +72,7 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
   const embedder = options.embedder ?? (await createEmbedder(config));
   const store = openStore(config.indexDir, config.dims);
   try {
-    const workspace = loadWorkspace(config.root);
+    const workspace = loadWorkspace(config.root, config.exclude);
     const known = store.fileHashes();
     const fileErrors = new Map(
       Object.entries(fileErrorsSchema.parse(JSON.parse(store.getMeta(META_FILE_ERRORS) ?? '{}'))),
@@ -101,7 +101,6 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
         const units = extractUnits(sf, config.root).map((u) => ({
           ...u,
           pkg: workspace.packageOf(u.file).name,
-          importPath: workspace.importPathOf(u.file),
         }));
         parsed.push({ file, hash, units });
         fileErrors.delete(file);

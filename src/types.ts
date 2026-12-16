@@ -13,7 +13,6 @@ export interface Unit {
   exported: boolean;
   /** Name from the owning package.json, or "<root>" when it has none. */
   pkg: string;
-  importPath: string;
   signature: string;
   typeFingerprint: string;
   summary: string;
@@ -38,7 +37,10 @@ export interface Candidate {
   kind: UnitKind;
   file: string;
   startLine: number;
+  /** Specifier to import it from, as seen from the query's `file`. */
   importPath: string;
+  /** Name to import, `default` for a default export; null when it has to be exported first. */
+  importName: string | null;
   signature: string;
   summary: string;
   score: number;

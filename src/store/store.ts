@@ -56,7 +56,6 @@ const unitSchema = z.object({
   endLine: z.number(),
   exported: z.boolean(),
   pkg: z.string(),
-  importPath: z.string(),
   signature: z.string(),
   typeFingerprint: z.string(),
   summary: z.string(),

@@ -7,7 +7,6 @@ export function makeUnit(overrides: Partial<Unit> & Pick<Unit, 'id' | 'name' | '
     endLine: 3,
     exported: true,
     pkg: '@sample/utils',
-    importPath: '@sample/utils/src/x',
     signature: `function ${overrides.name}()`,
     typeFingerprint: '() -> void',
     summary: '',

@@ -1,8 +1,10 @@
+import path from 'node:path';
 import { Project, ts } from 'ts-morph';
 import type { Config, Weights } from '../config.js';
 import { createEmbedder, type Embedder } from '../embed/embedder.js';
 import { fingerprintCompat } from '../extract/fingerprint.js';
 import { extractUnits } from '../extract/units.js';
+import { createImportResolver } from '../scope/imports.js';
 import { loadWorkspace, type Workspace } from '../scope/workspace.js';
 import { openStore, storeExists, StoreDimsMismatchError, type Store } from '../store/store.js';
 import type { Candidate, Query, ScoreParts, Unit, Verdict } from '../types.js';
@@ -32,13 +34,16 @@ const POOL = 20;
 const FINGERPRINT_POOL_MIN = 0.5;
 const MAX_K = 10;
 
+let snippetProject: Project | undefined;
+
 /** Fingerprint of the first function-like unit in a code snippet, or null. */
 export function fingerprintOfCode(code: string): string | null {
-  const project = new Project({
+  // Shared between calls: a new project parses the TypeScript lib files again, about 100 ms each time.
+  snippetProject ??= new Project({
     useInMemoryFileSystem: true,
     compilerOptions: { strict: true, jsx: ts.JsxEmit.ReactJSX },
   });
-  const sf = project.createSourceFile('/query.tsx', code);
+  const sf = snippetProject.createSourceFile('/query.tsx', code, { overwrite: true });
   return extractUnits(sf, '/').find((u) => u.typeFingerprint !== '')?.typeFingerprint ?? null;
 }
 
@@ -50,10 +55,17 @@ function weightsWithoutFingerprint(w: Weights): Weights {
   return { semantic: (w.semantic / rest) * total, fingerprint: 0, keyword: (w.keyword / rest) * total };
 }
 
-function verdictFor(unit: Unit, file: string | undefined, workspace: Workspace): Verdict | null {
+function verdictFor(unit: Unit, file: string | undefined, workspace: Workspace, reachable: boolean): Verdict | null {
   if (file === undefined) return unit.exported ? 'reuse' : 'export-and-reuse';
   if (!unit.exported) return workspace.packageOf(file).name === unit.pkg ? 'export-and-reuse' : null;
-  return workspace.canImport(file, unit.pkg) ? 'reuse' : 'promote';
+  if (!workspace.canImport(file, unit.pkg)) return 'promote';
+  return reachable ? 'reuse' : 'export-and-reuse';
+}
+
+/** Repo-relative posix path of the query's file, which may be absolute or start with `./`. */
+function queryFile(root: string, file: string | undefined): string | undefined {
+  if (file === undefined || file.trim() === '') return undefined;
+  return path.relative(root, path.resolve(root, file)).split(path.sep).join('/');
 }
 
 function validate(query: Query): { text: string; k: number } {
@@ -79,12 +91,14 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
     }
     throw err;
   }
-  const workspace = loadWorkspace(config.root);
+  const workspace = loadWorkspace(config.root, config.exclude);
+  const imports = createImportResolver(config.root, workspace);
   const fingerprints = store.fingerprints();
 
   return {
     async findReusable(query) {
       const { text, k } = validate(query);
+      const file = queryFile(config.root, query.file);
       const limit = k > 0 ? k : config.maxCandidates;
       const queryFp = query.code ? fingerprintOfCode(query.code) : null;
       const weights = queryFp === null ? weightsWithoutFingerprint(config.weights) : config.weights;
@@ -106,16 +120,23 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
       ]);
       const semantic = store.similarities(qv, [...pool]);
 
-      const candidates: Candidate[] = [];
-      for (const id of pool) {
+      const eligible = [...pool].flatMap((id) => {
         const unit = store.get(id);
-        if (!unit || unit.deprecated) continue;
-        const verdict = verdictFor(unit, query.file, workspace);
-        if (verdict === null) continue;
+        if (!unit || unit.deprecated) return [];
+        const target = imports.resolve(unit, file);
+        const verdict = verdictFor(unit, file, workspace, target.reachable);
+        return verdict === null ? [] : [{ unit, target, verdict }];
+      });
+      // Relative to the best hit that can be returned, so a filtered unit does not lower the others.
+      const bestKeyword = Math.max(0, ...eligible.map((e) => keyword.get(e.unit.id) ?? 0));
+
+      const candidates: Candidate[] = [];
+      for (const { unit, target, verdict } of eligible) {
+        const { id } = unit;
         const parts: ScoreParts = {
           semantic: Math.max(0, semantic.get(id) ?? 0),
           fingerprint: fpScores.get(id) ?? 0,
-          keyword: keyword.get(id) ?? 0,
+          keyword: bestKeyword === 0 ? 0 : (keyword.get(id) ?? 0) / bestKeyword,
         };
         const score =
           weights.semantic * parts.semantic + weights.fingerprint * parts.fingerprint + weights.keyword * parts.keyword;
@@ -126,7 +147,8 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
           kind: unit.kind,
           file: unit.file,
           startLine: unit.startLine,
-          importPath: unit.importPath,
+          importPath: target.importPath,
+          importName: target.importName,
           signature: unit.signature,
           summary: unit.summary,
           score: Math.round(score * 1000) / 1000,

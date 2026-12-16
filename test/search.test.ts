@@ -1,10 +1,10 @@
-import { mkdtempSync } from 'node:fs';
+import { appendFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig, type Config } from '../src/config.js';
 import { buildIndex } from '../src/index/build.js';
-import { createSearcher, IndexMissingError, QueryValidationError, type Searcher } from '../src/search/search.js';
+import { createSearcher, fingerprintOfCode, IndexMissingError, QueryValidationError, type Searcher } from '../src/search/search.js';
 import { sampleRepo } from './helpers/repo.js';
 
 /** The hash embedder is lexical, so tests use a lower floor than the real model's 0.6. */
@@ -45,6 +45,7 @@ describe('findReusable', () => {
     expect(top?.name).toBe('humanizeMs');
     expect(top?.verdict).toBe('reuse');
     expect(top?.importPath).toBe('@sample/utils/src/time');
+    expect(top?.importName).toBe('humanizeMs');
   });
 
   it('suggests promote when the package cannot import the match', async () => {
@@ -82,6 +83,38 @@ describe('findReusable', () => {
     } finally {
       open.close();
     }
+  });
+
+  it('gives a relative import path inside the same package, also for an absolute query file', async () => {
+    for (const file of ['packages/utils/src/fmt/new.ts', path.join(config.root, 'packages/utils/src/fmt/new.ts')]) {
+      const [top] = await searcher.findReusable({ intent: 'humanize duration milliseconds', file });
+      expect(top?.importPath).toBe('../time');
+      expect(top?.verdict).toBe('reuse');
+    }
+  });
+
+  it('normalizes keyword scores by the best unit it can return, not by a deprecated one', async () => {
+    const repo = sampleRepo();
+    appendFileSync(
+      path.join(repo.root, 'packages/utils/src/strings.ts'),
+      '\n/** @deprecated use slugify */\nexport function zebra(): void {}\n' +
+        '\n/** Counts things, one of which may be a zebra. */\nexport function tally(n: number, m: number): number { return n + m; }\n',
+    );
+    await buildIndex(repo.config);
+    const s = await createSearcher({ ...repo.config, floorScore: 0 });
+    try {
+      const results = await s.findReusable({ intent: 'zebra' });
+      expect(names(results)).not.toContain('zebra');
+      expect(results.find((c) => c.name === 'tally')?.parts.keyword).toBe(1);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('fingerprints each snippet on its own when the project is shared', () => {
+    expect(fingerprintOfCode('export const a = (n: number): string => String(n);')).toBe('(number) -> string');
+    expect(fingerprintOfCode('export const b = (s: string): boolean => s === "";')).toBe('(string) -> boolean');
+    expect(fingerprintOfCode('const notAFunction = 1;')).toBeNull();
   });
 
   it('applies the floor and the candidate cap', async () => {

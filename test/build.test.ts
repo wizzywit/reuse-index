@@ -15,13 +15,12 @@ const unit = (root: string, dims: number, id: string) => {
 };
 
 describe('buildIndex', () => {
-  it('indexes the repo on first build with package and import path', async () => {
+  it('indexes the repo on first build with its package', async () => {
     const { root, config } = sampleRepo();
     const report = await buildIndex(config);
     expect(report.unitsWritten).toBeGreaterThan(0);
     const h = unit(root, 64, 'packages/utils/src/time.ts#humanizeMs');
     expect(h?.pkg).toBe('@sample/utils');
-    expect(h?.importPath).toBe('@sample/utils/src/time');
     expect(unit(root, 64, 'packages/ui/src/Avatar.tsx#Avatar')?.kind).toBe('component');
     expect(unit(root, 64, 'packages/ui/src/useToggle.ts#useToggle')?.kind).toBe('hook');
     expect(unit(root, 64, 'apps/web/src/pages/Report.tsx#ReportPage')).toBeDefined();
