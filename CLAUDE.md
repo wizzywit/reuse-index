@@ -25,7 +25,7 @@ Plans: `docs/superpowers/plans/`.
 - `src/service` one repo's index, shared by CLI, MCP and daemon · `src/daemon` socket server and client
 - `src/hook.ts` hook script (Node built-ins only, must stay fast) · `src/hooks` edit checks
 - `src/ledger` acknowledgements · `src/refs` callers and tests · `src/refactor` extraction · `src/init.ts`
-- `.claude-plugin/`, `hooks/` Claude Code plugin
+- `.claude-plugin/`, `hooks/` Claude Code plugin · `scripts/package.ts` builds the folder to publish
 - `eval/` recall@3 runner, `eval/agent` agent eval · `test/fixtures/sample-repo` sample monorepo
 
 ## Next steps (open)
@@ -37,10 +37,16 @@ Plans: `docs/superpowers/plans/`.
    thresholds stay as they are: report, do not tune.
    Recall on a real React app is 0.89 with summaries (target 0.80), 0.78 above the floor; only 1 of 36 hits
    reaches the 0.85 gate.
-2. npm release: `npm publish` is the owner's step. `.claude-plugin/marketplace.json` points at the npm
-   package, because the GitHub repo has no `dist/`.
+   In a trial, a second `slugify` with the same name, signature and purpose scored 0.83, so the default gate let it
+   through. Same name plus same fingerprint may deserve its own rule; decide that with the eval.
+2. npm release: `npm run package`, then `npm publish ./package` is the owner's step (README, "Publish a release").
+   `.claude-plugin/marketplace.json` points at the npm package, because the GitHub repo has no `dist/`. Do not
+   publish the root: Claude Code installs a plugin's packages only when package.json and the bundled lockfile list
+   the same dependencies, and npm installs development packages that such a lockfile lists.
 3. Known limits:
-   - functions nested in another function are reachable only as fragments of it
-   - a body without blank lines is one statement group, so it yields no fragment
-   - `callers` and `testedBy` follow imports by name; uses through variables are missed
-   - extraction of hook clusters whose statements are not adjacent is left to a person
+   - small handlers inside a component are not indexed on their own, on purpose
+   - `callers` and `testedBy` follow imports and other names at the top level of a file; uses through a function's
+     result, such as `debounce(save)`, are missed
+   - extraction of hook clusters whose statements are not adjacent, and of functions inside a function, is left to
+     a person
+   - no macOS x64: onnxruntime-node ships no binary for it. Linux, Windows, Cursor, Codex and VS Code are untested

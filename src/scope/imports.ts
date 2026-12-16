@@ -62,7 +62,7 @@ function requiredModule(e: ts.Expression | undefined): string | undefined {
 }
 
 /** Local name → what it is imported as; `*` for a whole module. Covers `import` and `const … = require(…)`. */
-function importsIn(source: ts.SourceFile): Map<string, { specifier: string; name: string }> {
+export function importsIn(source: ts.SourceFile): Map<string, { specifier: string; name: string }> {
   const imported = new Map<string, { specifier: string; name: string }>();
   for (const s of source.statements) {
     if (ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier)) {
