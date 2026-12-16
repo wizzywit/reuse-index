@@ -4,12 +4,12 @@ import { createEmbedder, type Embedder } from '../embed/embedder.js';
 import { fingerprintCompat } from '../extract/fingerprint.js';
 import { extractUnits } from '../extract/units.js';
 import { loadWorkspace, type Workspace } from '../scope/workspace.js';
-import { openStore, storeExists, type Store } from '../store/store.js';
+import { openStore, storeExists, StoreDimsMismatchError, type Store } from '../store/store.js';
 import type { Candidate, Query, ScoreParts, Unit, Verdict } from '../types.js';
 
 export class IndexMissingError extends Error {
-  constructor(indexDir: string) {
-    super(`no index at ${indexDir}: run reuse-index build`);
+  constructor(indexDir: string, reason = 'no index') {
+    super(`${reason} at ${indexDir}: run reuse-index build`);
     this.name = 'IndexMissingError';
   }
 }
@@ -70,7 +70,15 @@ function validate(query: Query): { text: string; k: number } {
 export async function createSearcher(config: Config, deps: { embedder?: Embedder } = {}): Promise<Searcher> {
   if (!storeExists(config.indexDir)) throw new IndexMissingError(config.indexDir);
   const embedder = deps.embedder ?? (await createEmbedder(config));
-  const store: Store = openStore(config.indexDir, config.dims);
+  let store: Store;
+  try {
+    store = openStore(config.indexDir, config.dims, { mode: 'read' });
+  } catch (err) {
+    if (err instanceof StoreDimsMismatchError) {
+      throw new IndexMissingError(config.indexDir, `index built with ${err.storedDims} dims, config says ${err.configDims},`);
+    }
+    throw err;
+  }
   const workspace = loadWorkspace(config.root);
   const fingerprints = store.fingerprints();
 

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Config } from '../config.js';
 import { buildIndex, META_LAST_REPORT } from '../index/build.js';
 import { createSearcher, IndexMissingError, QueryValidationError, type Searcher } from '../search/search.js';
-import { openStore, storeExists } from '../store/store.js';
+import { openStore, storeExists, StoreDimsMismatchError, type Store } from '../store/store.js';
 import type { Query } from '../types.js';
 
 export interface ReuseIndexServer {
@@ -25,7 +25,13 @@ function fail(message: string): CallToolResult {
 
 /** Expected errors become tool errors the agent can read; anything else is rethrown. */
 function asToolError(err: unknown): CallToolResult {
-  if (err instanceof QueryValidationError || err instanceof IndexMissingError) return fail(err.message);
+  if (
+    err instanceof QueryValidationError ||
+    err instanceof IndexMissingError ||
+    err instanceof StoreDimsMismatchError
+  ) {
+    return fail(err.message);
+  }
   throw err;
 }
 
@@ -83,7 +89,12 @@ export function createServer(config: Config): ReuseIndexServer {
     },
     ({ id }) => {
       if (!storeExists(config.indexDir)) return fail(new IndexMissingError(config.indexDir).message);
-      const store = openStore(config.indexDir, config.dims);
+      let store: Store;
+      try {
+        store = openStore(config.indexDir, config.dims, { mode: 'read' });
+      } catch (err) {
+        return asToolError(err);
+      }
       try {
         const unit = store.get(id);
         return unit ? ok(unit) : fail(`no unit with id ${id}`);
@@ -102,7 +113,12 @@ export function createServer(config: Config): ReuseIndexServer {
     },
     () => {
       if (!storeExists(config.indexDir)) return ok({ indexed: false, hint: 'call reindex' });
-      const store = openStore(config.indexDir, config.dims);
+      let store: Store;
+      try {
+        store = openStore(config.indexDir, config.dims, { mode: 'read' });
+      } catch (err) {
+        return asToolError(err);
+      }
       try {
         const last = store.getMeta(META_LAST_REPORT);
         return ok({ indexed: true, ...store.stats(), lastReport: last === null ? null : (JSON.parse(last) as unknown) });

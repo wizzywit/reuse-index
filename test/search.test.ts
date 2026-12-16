@@ -96,4 +96,15 @@ describe('findReusable', () => {
     const scores = results.map((c) => c.score);
     expect(scores).toEqual([...scores].sort((x, y) => y - x));
   });
+
+  it('reports a dims change as a missing index without deleting it', async () => {
+    await expect(createSearcher({ ...config, dims: 32 })).rejects.toThrow(IndexMissingError);
+    await expect(createSearcher({ ...config, dims: 32 })).rejects.toThrow(/reuse-index build/);
+    const again = await createSearcher(config);
+    try {
+      expect((await again.findReusable({ intent: 'humanize duration milliseconds' }))[0]?.name).toBe('humanizeMs');
+    } finally {
+      again.close();
+    }
+  });
 });

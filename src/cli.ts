@@ -7,7 +7,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createServer } from './mcp/server.js';
 import { createSearcher, IndexMissingError, QueryValidationError } from './search/search.js';
 import type { Query } from './types.js';
-import { openStore, storeExists } from './store/store.js';
+import { openStore, storeExists, StoreDimsMismatchError, type Store } from './store/store.js';
 
 export type Writer = (text: string) => void;
 
@@ -49,7 +49,16 @@ export async function runCli(argv: readonly string[], out: Writer): Promise<numb
         out(json({ indexed: false, hint: 'run reuse-index build' }));
         return 1;
       }
-      const store = openStore(config.indexDir, config.dims);
+      let store: Store;
+      try {
+        store = openStore(config.indexDir, config.dims, { mode: 'read' });
+      } catch (err) {
+        if (err instanceof StoreDimsMismatchError) {
+          out(err.message);
+          return 1;
+        }
+        throw err;
+      }
       try {
         const last = store.getMeta(META_LAST_REPORT);
         out(json({ ...store.stats(), lastReport: last === null ? null : (JSON.parse(last) as unknown) }));

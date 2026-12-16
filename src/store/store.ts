@@ -78,6 +78,21 @@ function toBlob(v: Float32Array): Buffer {
   return Buffer.from(v.buffer, v.byteOffset, v.byteLength);
 }
 
+export class StoreDimsMismatchError extends Error {
+  constructor(
+    readonly storedDims: number,
+    readonly configDims: number,
+  ) {
+    super(`index was built with ${storedDims} dims but the config says ${configDims}: run reuse-index build`);
+    this.name = 'StoreDimsMismatchError';
+  }
+}
+
+export interface OpenOptions {
+  /** `write` (default) recreates the index on a dims change; `read` throws instead and changes nothing. */
+  mode?: 'read' | 'write';
+}
+
 export function storeExists(indexDir: string): boolean {
   return existsSync(path.join(indexDir, DB_FILE));
 }
@@ -116,7 +131,7 @@ function createSchema(db: Database.Database, dims: number): void {
   db.prepare("insert or replace into meta(key, value) values ('dims', ?)").run(String(dims));
 }
 
-export function openStore(indexDir: string, dims: number): Store {
+export function openStore(indexDir: string, dims: number, options: OpenOptions = {}): Store {
   if (!Number.isInteger(dims) || dims <= 0) throw new Error(`dims must be a positive integer, got ${dims}`);
   mkdirSync(indexDir, { recursive: true });
   const file = path.join(indexDir, DB_FILE);
@@ -125,6 +140,7 @@ export function openStore(indexDir: string, dims: number): Store {
   const existing = storedDims(db);
   if (existing !== null && existing !== dims) {
     db.close();
+    if (options.mode === 'read') throw new StoreDimsMismatchError(existing, dims);
     removeDb(file);
     db = connect(file);
   }

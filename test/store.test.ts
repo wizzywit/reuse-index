@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openStore, storeExists, type Store } from '../src/store/store.js';
+import { openStore, storeExists, StoreDimsMismatchError, type Store } from '../src/store/store.js';
 import { makeUnit, vec } from './helpers/units.js';
 
 const a = makeUnit({
@@ -131,5 +131,17 @@ describe('store', () => {
     const { store } = fresh();
     seed(store);
     expect(store.keywordSearch('slug', 5).map((h) => h.id)).toContain(b.id);
+  });
+
+  it('refuses a dims mismatch in read mode and leaves the index intact', () => {
+    const { dir, store } = fresh(4);
+    seed(store);
+    store.close();
+    open = [];
+    expect(() => openStore(dir, 8, { mode: 'read' })).toThrow(StoreDimsMismatchError);
+    expect(() => openStore(dir, 8, { mode: 'read' })).toThrow(/built with 4 dims.*8/);
+    const again = openStore(dir, 4);
+    open.push(again);
+    expect(again.stats().units).toBe(3);
   });
 });

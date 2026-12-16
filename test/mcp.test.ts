@@ -20,10 +20,10 @@ afterEach(async () => {
   running = [];
 });
 
-async function connect(built: boolean): Promise<Client> {
+async function connect(built: boolean, serveDims?: number): Promise<Client> {
   const { config } = sampleRepo();
   if (built) await buildIndex(config);
-  const server = createServer(config);
+  const server = createServer(serveDims === undefined ? config : { ...config, dims: serveDims });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0.0.0' });
   await Promise.all([server.server.connect(serverSide), client.connect(clientSide)]);
@@ -84,5 +84,18 @@ describe('mcp server', () => {
     expect(stats).toHaveProperty('lastReport.unitsWritten');
     const found = await call(client, 'find_reusable', { intent: 'humanize duration milliseconds' });
     expect(found.isError).toBe(false);
+  });
+
+  it('read-only tools report a dims change instead of wiping the index', async () => {
+    const client = await connect(true, 32);
+    for (const [tool, args] of [
+      ['get_symbol', { id: 'packages/utils/src/time.ts#humanizeMs' }],
+      ['index_status', {}],
+      ['find_reusable', { intent: 'humanize duration milliseconds' }],
+    ] as const) {
+      const r = await call(client, tool, args);
+      expect(r.isError, tool).toBe(true);
+      expect(r.text, tool).toMatch(/64 dims.*32.*reuse-index build/);
+    }
   });
 });

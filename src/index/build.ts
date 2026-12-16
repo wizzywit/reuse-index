@@ -60,7 +60,8 @@ function syntaxError(project: Project, sf: SourceFile): string | null {
 function scan(config: Config, paths: readonly string[] | undefined): string[] {
   if (paths) {
     const wanted = paths.map((p) => p.split(path.sep).join('/'));
-    const matching = new Set(fg.sync([...wanted], { cwd: config.root, ignore: config.exclude }));
+    // Escape so route files like `[...slug].tsx` or `(group)/page.tsx` are matched literally.
+    const matching = new Set(fg.sync(wanted.map((p) => fg.escapePath(p)), { cwd: config.root, ignore: config.exclude }));
     return wanted.filter((p) => matching.has(p));
   }
   return fg.sync(config.include, { cwd: config.root, ignore: config.exclude, dot: false }).sort();

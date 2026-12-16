@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildIndex } from '../src/index/build.js';
@@ -76,5 +76,18 @@ describe('buildIndex', () => {
     const report = await buildIndex(config, { paths: ['packages/utils/src/time.ts'] });
     expect(report.filesScanned).toBe(1);
     expect(report.filesRemoved).toBe(0);
+  });
+
+  it('rebuilds a path containing glob characters without deleting it', async () => {
+    const { root, config } = sampleRepo();
+    const route = 'apps/web/src/pages/(marketing)/[...slug].tsx';
+    mkdirSync(path.dirname(path.join(root, route)), { recursive: true });
+    writeFileSync(path.join(root, route), 'export function RoutePage() { return <main />; }\n');
+    await buildIndex(config);
+    expect(unit(root, 64, `${route}#RoutePage`)).toBeDefined();
+    const report = await buildIndex(config, { paths: [route] });
+    expect(report.filesRemoved).toBe(0);
+    expect(report.filesScanned).toBe(1);
+    expect(unit(root, 64, `${route}#RoutePage`)).toBeDefined();
   });
 });
