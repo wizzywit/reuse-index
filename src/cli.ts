@@ -12,6 +12,7 @@ import { socketPath } from './daemon/protocol.js';
 import { connectedService } from './daemon/remote.js';
 import { startDaemon } from './daemon/server.js';
 import { createLedger } from './ledger/ledger.js';
+import { ExtractError, extractFragment } from './refactor/extract.js';
 import { createService } from './service/service.js';
 import type { Query } from './types.js';
 import { openStore, storeExists, StoreMismatchError, type Store } from './store/store.js';
@@ -28,6 +29,8 @@ commands:
   summaries pending   list units without a summary: [--limit <n>] [--path <prefix>]
   summaries apply     store written summaries: --input <file>
   ledger   list recorded reuse decisions
+  extract  move a fragment into its own function: <fragment id> --name <name> [--export]
+           [--apply]; prints the result and only writes the file with --apply
   daemon   keep the index open for hooks and the MCP server; daemon stop ends it
   mcp      run the MCP server on stdio`;
 
@@ -65,6 +68,9 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       limit: { type: 'string' },
       path: { type: 'string' },
       input: { type: 'string' },
+      name: { type: 'string' },
+      export: { type: 'boolean' },
+      apply: { type: 'boolean' },
     },
   });
   const [command, action] = positionals;
@@ -153,6 +159,22 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       }
       out(USAGE);
       return 2;
+    }
+    case 'extract': {
+      const name = str(values.name);
+      if (action === undefined || name === undefined) {
+        out('extract needs a fragment id and --name <name>');
+        return 2;
+      }
+      try {
+        const report = extractFragment(loadConfig(root), action, { name, apply: values.apply === true, export: values.export === true });
+        out(json(report));
+        return values.apply === true && !report.applied ? 1 : 0;
+      } catch (err) {
+        if (!(err instanceof ExtractError || err instanceof IndexMissingError)) throw err;
+        out(err.message);
+        return 1;
+      }
     }
     case 'ledger': {
       out(json(createLedger(loadConfig(root).indexDir).entries()));

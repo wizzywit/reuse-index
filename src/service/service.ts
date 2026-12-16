@@ -5,6 +5,7 @@ import { checkEdit, SILENT, type CheckResult } from '../hooks/check.js';
 import { editOf } from '../hooks/declarations.js';
 import { buildIndex, isIndexed, META_LAST_REPORT, staleFiles, type BuildReport } from '../index/build.js';
 import { AcknowledgeError, createLedger, type Acknowledgement } from '../ledger/ledger.js';
+import { referencesTo, type References } from '../refs/references.js';
 import { createSearcher, type Searcher } from '../search/search.js';
 import { openIndex } from '../store/open-index.js';
 import { storeExists, type StoreStats } from '../store/store.js';
@@ -14,10 +15,13 @@ export type IndexStatus =
   | { indexed: false; hint: string }
   | ({ indexed: true; staleFiles: number; lastReport: unknown } & StoreStats);
 
+export type UnitDetail = Unit & References;
+
 /** Everything the CLI, the MCP server and the hooks ask of one repo's index. */
 export interface Service {
   find(query: Query): Promise<Candidate[]>;
-  symbol(id: string): Unit | undefined;
+  /** A unit with who uses and who tests it. */
+  symbol(id: string): UnitDetail | undefined;
   status(): IndexStatus;
   reindex(paths?: readonly string[]): Promise<BuildReport>;
   /** Reindexes one file, given by any path; does nothing for a file the index does not cover. */
@@ -91,10 +95,11 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
     }
   };
 
-  const symbol = (id: string): Unit | undefined => {
+  const symbol = (id: string): UnitDetail | undefined => {
     const store = openIndex(config);
     try {
-      return store.get(id);
+      const unit = store.get(id);
+      return unit && { ...unit, ...referencesTo(config, store, unit) };
     } finally {
       store.close();
     }

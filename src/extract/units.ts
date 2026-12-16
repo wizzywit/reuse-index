@@ -12,6 +12,7 @@ import { isTrivialSummary } from '../summaries/trivial.js';
 import type { Unit, UnitKind } from '../types.js';
 import { normalizeType, typeFingerprint } from './fingerprint.js';
 import { DEFAULT_FRAGMENT_LIMITS, splitUnit, type FragmentLimits, type FunctionLike } from './fragments.js';
+import { reactShape } from './react-shape.js';
 import { bodyHash } from './hash.js';
 
 export type ExtractedUnit = Omit<Unit, 'pkg'>;
@@ -118,6 +119,7 @@ export function extractUnits(
       bodyHash: bodyHash(code),
       fragment: null,
       origin: 'source',
+      reactShape: fn ? reactShape(kind, fn) : null,
     };
     units.push(unit);
     if (fn && limits) units.push(...splitUnit(fn, unit, limits));

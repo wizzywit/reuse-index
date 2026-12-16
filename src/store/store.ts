@@ -42,8 +42,8 @@ export interface Store {
   /** Generated summary cached for a body hash. */
   getSummary(bodyHash: string): string | undefined;
   putSummary(bodyHash: string, summary: string): void;
-  /** Type fingerprints of every non-deprecated unit that has one. */
-  fingerprints(): { id: string; typeFingerprint: string }[];
+  /** Type fingerprints and React shapes of every non-deprecated unit that has one. */
+  fingerprints(): Pick<Unit, 'id' | 'typeFingerprint' | 'reactShape'>[];
   /** Cosine similarity between the query and each stored id; unknown ids are absent. */
   similarities(query: Float32Array, ids: readonly string[]): Map<string, number>;
   vectorSearch(query: Float32Array, limit: number): VectorHit[];
@@ -82,6 +82,12 @@ const unitSchema = z.object({
     })
     .nullable(),
   origin: z.enum(['source', 'dependency']),
+  reactShape: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('component'), props: z.array(z.string()), root: z.string().nullable(), renders: z.array(z.string()) }),
+      z.object({ kind: z.literal('hook'), state: z.array(z.string()), effects: z.number(), returns: z.array(z.string()) }),
+    ])
+    .nullable(),
 }) satisfies z.ZodType<Unit>;
 
 /** Every token quoted, prefix-matched and OR-ed, so user text can never be read as FTS5 syntax. */
@@ -306,7 +312,7 @@ export function openStore(indexDir: string, dims: number, options: OpenOptions =
         .all()
         .map((r) => parseUnit(r.json))
         .filter((u) => !u.deprecated && u.typeFingerprint !== '')
-        .map((u) => ({ id: u.id, typeFingerprint: u.typeFingerprint }));
+        .map((u) => ({ id: u.id, typeFingerprint: u.typeFingerprint, reactShape: u.reactShape }));
     },
     similarities(query, ids) {
       if (query.length !== dims) throw new Error(`query has ${query.length} dims, store expects ${dims}`);

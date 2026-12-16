@@ -28,6 +28,20 @@ Search finds names you guess. The reuse index finds code by what it does, so ask
 - **`promote` is for a person to decide.** The match lives in a package yours does not depend on. Mention it; do not move it or add the dependency on your own.
 - **A high score is not proof.** Check edge cases, types and side effects. A wrong reuse costs more than a duplicate.
 
+## Extracting part of a unit
+
+1. Preview it. Nothing is written, and `gate` says whether you may do it on your own:
+
+   ```sh
+   reuse-index extract "<fragment id>" --name <newName> --export
+   ```
+
+2. If `gate.passed` is true, run it again with `--apply`, then run the tests listed in `testedBy`. If one fails, undo the change.
+3. Commit the extraction on its own, if you are making commits, before you write the new feature.
+4. If `gate.passed` is false, do not extract. Mention it as a suggestion with the reasons given, and write your own code.
+
+If `reuse-index` is not on the PATH, run `node <reuse-index install>/dist/bin.js` instead.
+
 ## While you write
 
 A hook may show existing code for something you are adding. Compare it with your draft before you go on. If you keep your own version, say why.

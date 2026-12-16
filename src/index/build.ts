@@ -79,6 +79,9 @@ export function isIndexed(config: Config, file: string): boolean {
   return matches(config.include) && !matches(config.exclude);
 }
 
+/** Every file the index covers, repo-relative. */
+export const filesOf = (config: Config): string[] => scan(config, undefined);
+
 /** How many files were added, changed or deleted since the index was built. */
 export function staleFiles(config: Config, store: Store): number {
   const known = store.fileHashes();

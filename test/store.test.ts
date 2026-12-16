@@ -118,7 +118,7 @@ describe('store', () => {
     const { store } = fresh();
     store.upsert({ ...a, typeFingerprint: '(number) -> string' }, vec(1, 0, 0, 0));
     store.upsert(c, vec(0, 0, 1, 0));
-    expect(store.fingerprints()).toEqual([{ id: a.id, typeFingerprint: '(number) -> string' }]);
+    expect(store.fingerprints()).toEqual([{ id: a.id, typeFingerprint: '(number) -> string', reactShape: null }]);
   });
 
   it('computes similarity for given ids', () => {

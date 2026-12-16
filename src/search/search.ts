@@ -3,7 +3,8 @@ import { Project, ts } from 'ts-morph';
 import type { Config, Weights } from '../config.js';
 import { createEmbedder, type Embedder } from '../embed/embedder.js';
 import { fingerprintCompat } from '../extract/fingerprint.js';
-import { extractUnits } from '../extract/units.js';
+import { reactCompat } from '../extract/react-shape.js';
+import { extractUnits, type ExtractedUnit } from '../extract/units.js';
 import { createImportResolver, type ImportTarget } from '../scope/imports.js';
 import { loadWorkspace, type Workspace } from '../scope/workspace.js';
 import { IndexMissingError, openIndex } from '../store/open-index.js';
@@ -43,16 +44,26 @@ interface Eligible {
 
 let snippetProject: Project | undefined;
 
-/** Fingerprint of the first function-like unit in a code snippet, or null. */
-export function fingerprintOfCode(code: string): string | null {
+/** The first function-like unit in a code snippet, or null. */
+function unitOfCode(code: string): ExtractedUnit | null {
   // Shared between calls: a new project parses the TypeScript lib files again, about 100 ms each time.
   snippetProject ??= new Project({
     useInMemoryFileSystem: true,
     compilerOptions: { strict: true, jsx: ts.JsxEmit.ReactJSX },
   });
   const sf = snippetProject.createSourceFile('/query.tsx', code, { overwrite: true });
-  return extractUnits(sf, '/', null).find((u) => u.typeFingerprint !== '')?.typeFingerprint ?? null;
+  return extractUnits(sf, '/', null).find((u) => u.typeFingerprint !== '') ?? null;
 }
+
+/** Fingerprint of the first function-like unit in a code snippet, or null. */
+export const fingerprintOfCode = (code: string): string | null => unitOfCode(code)?.typeFingerprint ?? null;
+
+/** How alike two units are in form: by React shape between components or hooks, else by type fingerprint. */
+function formCompat(a: FormOf, b: FormOf): number {
+  if (a.reactShape && b.reactShape) return reactCompat(a.reactShape, b.reactShape);
+  return fingerprintCompat(a.typeFingerprint, b.typeFingerprint);
+}
+type FormOf = Pick<Unit, 'typeFingerprint' | 'reactShape'>;
 
 /** Weights without the fingerprint term, rescaled to keep the same total. */
 function weightsWithoutFingerprint(w: Weights): Weights {
@@ -125,14 +136,14 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
       const text = options.embedText ?? ownText;
       const file = queryFile(config.root, query.file);
       const limit = k > 0 ? k : config.maxCandidates;
-      const queryFp = query.code ? fingerprintOfCode(query.code) : null;
-      const weights = queryFp === null ? weightsWithoutFingerprint(config.weights) : config.weights;
+      const draft = query.code ? unitOfCode(query.code) : null;
+      const weights = draft === null ? weightsWithoutFingerprint(config.weights) : config.weights;
 
       const qv = await embedder.embedQuery(text);
       const fpScores = new Map<string, number>();
-      if (queryFp !== null) {
+      if (draft !== null) {
         for (const f of fingerprints) {
-          const score = fingerprintCompat(queryFp, f.typeFingerprint);
+          const score = formCompat(draft, f);
           if (score > 0) fpScores.set(f.id, score);
         }
       }

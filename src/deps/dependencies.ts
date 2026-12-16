@@ -160,6 +160,7 @@ export function dependencyUnits(root: string, dependency: InstalledDependency): 
       bodyHash: bodyHash(code),
       fragment: null,
       origin: 'dependency',
+      reactShape: null,
     });
   }
   return units;

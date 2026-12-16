@@ -64,7 +64,9 @@ export function createServer(service: RemoteService | Service): McpServer {
     'get_symbol',
     {
       title: 'Get an indexed unit',
-      description: 'Full record of one indexed unit (source code, signature, summary, location) by its id.',
+      description: 
+        'Full record of one indexed unit by its id: source code, signature, summary, location, ' +
+        'the units that use it (callers) and the test files that import it (testedBy).',
       inputSchema: { id: z.string().describe('Unit id as returned by find_reusable, e.g. src/time.ts#humanizeMs') },
       annotations: { readOnlyHint: true },
     },
