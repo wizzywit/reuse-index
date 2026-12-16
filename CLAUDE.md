@@ -39,7 +39,8 @@ Plans: `docs/superpowers/plans/`.
    reaches the 0.85 gate.
    In a trial, a second `slugify` with the same name, signature and purpose scored 0.83, so the default gate let it
    through. Same name plus same fingerprint may deserve its own rule; decide that with the eval.
-2. npm release: `npm run package`, then `npm publish ./package` is the owner's step (README, "Publish a release").
+2. npm release: `.github/workflows/release.yml` publishes from `main` when the version is new. The first publish and
+   the connection on npmjs.com are the owner's steps (README, "Publish a release"). Never raise the version unasked.
    `.claude-plugin/marketplace.json` points at the npm package, because the GitHub repo has no `dist/`. Do not
    publish the root: Claude Code installs a plugin's packages only when package.json and the bundled lockfile list
    the same dependencies, and npm installs development packages that such a lockfile lists.

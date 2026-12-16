@@ -418,14 +418,25 @@ To run a source checkout on another project, use `node <checkout>/dist/bin.js` a
 
 ### Publish a release
 
-1. Set the new version in `package.json`, `.claude-plugin/plugin.json`, and `src/version.ts`; a test checks that they
-   match. Describe the changes in `CHANGELOG.md`.
-2. Run `npm install --package-lock-only`, then `npm run package`. It runs all checks and puts what is published in
-   `package/`.
-3. Run `npm login` once, then `npm publish ./package`. The root folder is private and cannot be published.
-4. Tag the commit: `git tag v<version> && git push origin v<version>`.
+Merging to `main` publishes to npm when the version is new. In the pull request:
 
-The plugin marketplace in this repository points to the npm package, so it needs no extra step.
+1. Set the new version in `package.json`, `.claude-plugin/plugin.json`, and `src/version.ts`, and run
+   `npm install --package-lock-only`. A test checks that the versions match.
+2. Describe the changes in `CHANGELOG.md`.
+
+After the merge, the [Release](.github/workflows/release.yml) workflow runs all checks, publishes, and creates the Git
+tag. The plugin marketplace in this repository points to the npm package, so it needs no extra step.
+
+#### Connect npm once
+
+The workflow uses npm's [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored on
+GitHub. The package has to exist first:
+
+1. Publish the first version by hand: `npm login`, `npm run package`, then `npm publish ./package`. The root folder
+   is private and cannot be published.
+2. On npmjs.com, open the settings of the package and add a trusted publisher for GitHub Actions: user `wizzywit`,
+   repository `reuse-index`, workflow `release.yml`, no environment. Allow `npm publish`.
+3. Release a new version within 2 days. npm drops a connection that has not published by then.
 
 ## Roadmap
 
