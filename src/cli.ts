@@ -3,6 +3,8 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig } from './config.js';
 import { buildIndex, META_LAST_REPORT } from './index/build.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { createServer } from './mcp/server.js';
 import { createSearcher, IndexMissingError, QueryValidationError } from './search/search.js';
 import type { Query } from './types.js';
 import { openStore, storeExists } from './store/store.js';
@@ -15,7 +17,8 @@ commands:
   build    index the repo (incremental)
   status   show index stats and files that failed to parse
   query    find reusable code: --intent <text> and/or --code-file <path>,
-           optional --file <path the new code goes in> and --k <1-10>`;
+           optional --file <path the new code goes in> and --k <1-10>
+  mcp      run the MCP server on stdio`;
 
 const json = (value: unknown): string => JSON.stringify(value, null, 2);
 
@@ -81,6 +84,15 @@ export async function runCli(argv: readonly string[], out: Writer): Promise<numb
         }
         throw err;
       }
+    }
+    case 'mcp': {
+      const mcp = createServer(loadConfig(root));
+      const transport = new StdioServerTransport();
+      transport.onclose = () => {
+        mcp.dispose();
+      };
+      await mcp.server.connect(transport);
+      return 0;
     }
     default:
       out(USAGE);
