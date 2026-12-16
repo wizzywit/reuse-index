@@ -10,7 +10,8 @@
     "dist",
     "skills",
     "hooks",
-    ".claude-plugin"
+    ".claude-plugin",
+    "npm-shrinkwrap.json"
   ],
   "repository": {
     "type": "git",
@@ -24,7 +25,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
-    "prepack": "npm run build",
+    "prepack": "npm run build && cp package-lock.json npm-shrinkwrap.json",
+    "postpack": "rm -f npm-shrinkwrap.json",
     "check": "npm run typecheck && npm run lint && npm test"
   },
   "license": "MIT",

@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "reuse-index",
-      "source": "./",
+      "source": { "source": "npm", "package": "reuse-index" },
       "description": "Finds existing code that already does the job before the agent writes it again"
     }
   ]
