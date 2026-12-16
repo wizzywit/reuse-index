@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+No change to the tool. The README says more clearly what works and what is still being measured, and the automated
+tests now also run on Linux and Windows. First version published by GitHub Actions.
+
 ## 0.1.0
 
 First release.
