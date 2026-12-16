@@ -1,0 +1,12 @@
+{
+  "name": "reuse-index",
+  "description": "Reuse-first code index for coding agents",
+  "owner": { "name": "Wisdom Emmanuel Praise" },
+  "plugins": [
+    {
+      "name": "reuse-index",
+      "source": "./",
+      "description": "Finds existing code that already does the job before the agent writes it again"
+    }
+  ]
+}

@@ -6,6 +6,16 @@
   "bin": {
     "reuse-index": "dist/bin.js"
   },
+  "files": [
+    "dist",
+    "skills",
+    "hooks",
+    ".claude-plugin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wizzywit/reuse-index.git"
+  },
   "engines": {
     "node": ">=22"
   },
@@ -14,6 +24,7 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
+    "prepack": "npm run build",
     "check": "npm run typecheck && npm run lint && npm test"
   },
   "license": "MIT",

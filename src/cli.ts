@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { buildKeyOf, ConfigError, loadConfig } from './config.js';
 import { buildIndex, META_LAST_REPORT } from './index/build.js';
@@ -11,6 +12,7 @@ import { request } from './daemon/client.js';
 import { socketPath } from './daemon/protocol.js';
 import { connectedService } from './daemon/remote.js';
 import { startDaemon } from './daemon/server.js';
+import { initRepo, InitError } from './init.js';
 import { createLedger } from './ledger/ledger.js';
 import { ExtractError, extractFragment } from './refactor/extract.js';
 import { createService } from './service/service.js';
@@ -22,6 +24,7 @@ export type Writer = (text: string) => void;
 const USAGE = `usage: reuse-index <command> [--root <dir>]
 
 commands:
+  init     set a repo up for Claude Code and other agents: [--git-hooks]
   build    index the repo (incremental)
   status   show index stats and files that failed to parse
   query    find reusable code: --intent <text> and/or --code-file <path>,
@@ -71,6 +74,7 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       name: { type: 'string' },
       export: { type: 'boolean' },
       apply: { type: 'boolean' },
+      'git-hooks': { type: 'boolean' },
     },
   });
   const [command, action] = positionals;
@@ -78,6 +82,17 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
   const root = path.resolve(typeof values.root === 'string' ? values.root : process.cwd());
 
   switch (command) {
+    case 'init': {
+      try {
+        const packageDir = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
+        out(json(initRepo(root, { packageDir, gitHooks: values['git-hooks'] === true })));
+        return 0;
+      } catch (err) {
+        if (!(err instanceof InitError)) throw err;
+        out(err.message);
+        return 1;
+      }
+    }
     case 'build': {
       out(json(await buildIndex(loadConfig(root))));
       return 0;

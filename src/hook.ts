@@ -88,6 +88,8 @@ try {
     if (event === 'pre-tool-use') await preToolUse(root, input);
     if (event === 'post-tool-use') await postToolUse(root, input);
     if (event === 'session-start') await sessionStart(root);
+    // From a git hook. Without a daemon the next session start catches up.
+    if (event === 'refresh') await request(socketPath(root), { op: 'refresh' }, CHECK_TIMEOUT_MS).catch(() => undefined);
   }
 } catch (err) {
   try {
