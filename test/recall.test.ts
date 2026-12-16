@@ -59,6 +59,18 @@ describe('fragments in recall', () => {
   });
 });
 
+describe('controls in recall', () => {
+  it('counts queries that should find nothing separately', async () => {
+    const { root } = sampleRepo();
+    const r = await runRecall(root, [
+      { intent: "Formats a millisecond duration as '2h 5m'.", expected: 'packages/utils/src/time.ts#humanizeMs' },
+      { intent: 'quantum entanglement', expected: null },
+      { intent: 'humanize duration milliseconds', expected: null },
+    ]);
+    expect(r).toMatchObject({ total: 1, hits: 1, recallAt3: 1, controls: 2, controlsAboveFloor: 1 });
+  });
+});
+
 describe('parseQueries', () => {
   it('rejects entries without expected or without intent and code', () => {
     expect(() => parseQueries([{ intent: 'x' }])).toThrow();

@@ -185,6 +185,7 @@ function fragment(nodes: readonly Node[], shape: FragmentShape, fn: FunctionLike
     summarySource: isTrivialSummary(summary, '') ? 'none' : 'comment',
     code,
     bodyHash: bodyHash(code),
+    reactShape: null,
     fragment: {
       parentId: parent.id,
       shape,

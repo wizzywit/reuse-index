@@ -1,3 +1,5 @@
+import type { ReactShape } from './extract/react-shape.js';
+
 export type UnitKind = 'function' | 'component' | 'hook' | 'type' | 'class' | 'method' | 'fragment';
 
 /** `statements`: a block of logic. `hooks`: a candidate custom hook. `jsx`: a candidate sub-component. */
@@ -40,6 +42,8 @@ export interface Unit {
   fragment: FragmentInfo | null;
   /** `dependency` units come from the type declarations of an allowlisted package. */
   origin: 'source' | 'dependency';
+  /** Props, elements, state and the like, for components and hooks. */
+  reactShape: ReactShape | null;
 }
 
 export type Verdict = 'reuse' | 'export-and-reuse' | 'extract' | 'promote';

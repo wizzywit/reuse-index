@@ -1,9 +1,10 @@
-import path from 'node:path';
 import { Project, ts } from 'ts-morph';
 import type { Config, Weights } from '../config.js';
 import { createEmbedder, type Embedder } from '../embed/embedder.js';
 import { fingerprintCompat } from '../extract/fingerprint.js';
-import { extractUnits } from '../extract/units.js';
+import { reactCompat } from '../extract/react-shape.js';
+import { extractUnits, type ExtractedUnit } from '../extract/units.js';
+import { repoRelative } from '../root.js';
 import { createImportResolver, type ImportTarget } from '../scope/imports.js';
 import { loadWorkspace, type Workspace } from '../scope/workspace.js';
 import { IndexMissingError, openIndex } from '../store/open-index.js';
@@ -19,7 +20,8 @@ export class QueryValidationError extends Error {
 }
 
 export interface Searcher {
-  findReusable(query: Query): Promise<Candidate[]>;
+  /** `embedText` is embedded and matched by keyword instead of the query's own text. */
+  findReusable(query: Query, options?: { embedText?: string }): Promise<Candidate[]>;
   close(): void;
 }
 
@@ -27,6 +29,8 @@ export interface Searcher {
 const POOL = 20;
 /** Fingerprint matches below this do not enter the pool on their own. */
 const FINGERPRINT_POOL_MIN = 0.5;
+/** A common shape such as `(string) -> string` fits hundreds of units, and each one in the pool costs time. */
+const MAX_SHAPED = 100;
 /** Most hits one path looks through; sqlite-vec accepts no more than 4096. */
 const MAX_HITS = 4096;
 const MAX_K = 10;
@@ -42,16 +46,27 @@ interface Eligible {
 
 let snippetProject: Project | undefined;
 
-/** Fingerprint of the first function-like unit in a code snippet, or null. */
-export function fingerprintOfCode(code: string): string | null {
+/** The first function-like unit in a code snippet, or null. */
+function unitOfCode(code: string, file?: string): ExtractedUnit | null {
   // Shared between calls: a new project parses the TypeScript lib files again, about 100 ms each time.
   snippetProject ??= new Project({
     useInMemoryFileSystem: true,
     compilerOptions: { strict: true, jsx: ts.JsxEmit.ReactJSX },
   });
-  const sf = snippetProject.createSourceFile('/query.tsx', code, { overwrite: true });
-  return extractUnits(sf, '/', null).find((u) => u.typeFingerprint !== '')?.typeFingerprint ?? null;
+  // `<T>(x: T) => x` is JSX in a .tsx file and a function in a .ts file.
+  const sf = snippetProject.createSourceFile(/\.[cm]?ts$/.test(file ?? '') ? '/query.ts' : '/query.tsx', code, { overwrite: true });
+  return extractUnits(sf, '/', null).find((u) => u.typeFingerprint !== '') ?? null;
 }
+
+/** Fingerprint of the first function-like unit in a code snippet, or null. */
+export const fingerprintOfCode = (code: string): string | null => unitOfCode(code)?.typeFingerprint ?? null;
+
+/** How alike two units are in form: by React shape between components or hooks, else by type fingerprint. */
+function formCompat(a: FormOf, b: FormOf): number {
+  if (a.reactShape && b.reactShape) return reactCompat(a.reactShape, b.reactShape);
+  return fingerprintCompat(a.typeFingerprint, b.typeFingerprint);
+}
+type FormOf = Pick<Unit, 'typeFingerprint' | 'reactShape'>;
 
 /** Weights without the fingerprint term, rescaled to keep the same total. */
 function weightsWithoutFingerprint(w: Weights): Weights {
@@ -75,10 +90,9 @@ function dependencyImport(unit: Unit): ImportTarget {
   return { importPath: unit.pkg, importName: unit.id.slice(unit.pkg.length + 1), reachable: true };
 }
 
-/** Repo-relative posix path of the query's file, which may be absolute or start with `./`. */
+/** Repo-relative path of the query's file, which may be absolute or start with `./`. */
 function queryFile(root: string, file: string | undefined): string | undefined {
-  if (file === undefined || file.trim() === '') return undefined;
-  return path.relative(root, path.resolve(root, file)).split(path.sep).join('/');
+  return file === undefined || file.trim() === '' ? undefined : repoRelative(root, file);
 }
 
 function validate(query: Query): { text: string; k: number } {
@@ -119,18 +133,19 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
   };
 
   return {
-    async findReusable(query) {
-      const { text, k } = validate(query);
+    async findReusable(query, options = {}) {
+      const { text: ownText, k } = validate(query);
+      const text = options.embedText ?? ownText;
       const file = queryFile(config.root, query.file);
       const limit = k > 0 ? k : config.maxCandidates;
-      const queryFp = query.code ? fingerprintOfCode(query.code) : null;
-      const weights = queryFp === null ? weightsWithoutFingerprint(config.weights) : config.weights;
+      const draft = query.code ? unitOfCode(query.code, file) : null;
+      const weights = draft === null ? weightsWithoutFingerprint(config.weights) : config.weights;
 
       const qv = await embedder.embedQuery(text);
       const fpScores = new Map<string, number>();
-      if (queryFp !== null) {
+      if (draft !== null) {
         for (const f of fingerprints) {
-          const score = fingerprintCompat(queryFp, f.typeFingerprint);
+          const score = formCompat(draft, f);
           if (score > 0) fpScores.set(f.id, score);
         }
       }
@@ -158,7 +173,11 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
 
       const keyword = new Map(widen((n) => store.keywordSearch(text, n)).map((h) => [h.id, h.score]));
       const near = widen((n) => store.vectorSearch(qv, n)).map((h) => h.id);
-      const shaped = [...fpScores].filter(([, s]) => s >= FINGERPRINT_POOL_MIN).map(([id]) => id);
+      const shaped = [...fpScores]
+        .filter(([, s]) => s >= FINGERPRINT_POOL_MIN)
+        .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+        .slice(0, MAX_SHAPED)
+        .map(([id]) => id);
       const pool = [...new Set([...near, ...keyword.keys(), ...shaped])].flatMap((id) => check(id) ?? []);
       const semantic = store.similarities(qv, pool.map((e) => e.unit.id));
       // Relative to the best hit that can be returned, so a filtered unit does not lower the others.

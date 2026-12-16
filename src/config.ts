@@ -22,7 +22,11 @@ export interface Config {
   maxCandidates: number;
   weights: Weights;
   fragments: FragmentLimits;
+  hooks: { mode: HookMode };
 }
+
+/** `advise` shows existing code before a write; `gate` also blocks very likely duplicates. */
+export type HookMode = 'off' | 'advise' | 'gate';
 
 export const CONFIG_FILE = 'reuse-index.config.json';
 
@@ -62,6 +66,7 @@ const fileSchema = z
       .object({ minLines: z.number().int().positive(), minComplexity: z.number().int().positive() })
       .partial()
       .strict(),
+    hooks: z.object({ mode: z.enum(['off', 'advise', 'gate']) }).strict(),
   })
   .partial()
   .strict();
@@ -75,7 +80,7 @@ export class ConfigError extends Error {
 }
 
 /** Raise when stored units or their vectors change, so older indexes are rebuilt. */
-const INDEX_VERSION = 4;
+const INDEX_VERSION = 5;
 
 /** Identifies every setting that changes what the index stores, apart from `dims`. */
 export function buildKeyOf(config: Config): string {
@@ -114,5 +119,6 @@ export function loadConfig(root: string): Config {
       minLines: overrides.fragments?.minLines ?? DEFAULT_FRAGMENT_LIMITS.minLines,
       minComplexity: overrides.fragments?.minComplexity ?? DEFAULT_FRAGMENT_LIMITS.minComplexity,
     },
+    hooks: { mode: overrides.hooks?.mode ?? 'advise' },
   };
 }

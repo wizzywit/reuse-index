@@ -16,6 +16,8 @@ export interface ImportTarget {
 export interface ImportResolver {
   /** How `fromFile` (repo-relative) imports the unit. Without it, same-package paths are relative to the repo root. */
   resolve(unit: Pick<Unit, 'id' | 'file' | 'pkg'>, fromFile?: string): ImportTarget;
+  /** The names a file uses for a declaration it imports, e.g. `slug` or `strings.slugify`. */
+  localNames(file: string, code: string, declaration: Origin): string[];
 }
 
 /** What a file exports. `complete` is false when a re-export could not be followed, so names may be missing. */
@@ -25,7 +27,7 @@ interface FileExports {
 }
 
 /** Where an exported name is declared. `local` is the name inside that file. */
-interface Origin {
+export interface Origin {
   file: string;
   local: string;
 }
@@ -59,12 +61,49 @@ function requiredModule(e: ts.Expression | undefined): string | undefined {
   return first && ts.isStringLiteral(first) ? first.text : undefined;
 }
 
+/** Local name → what it is imported as; `*` for a whole module. Covers `import` and `const … = require(…)`. */
+function importsIn(source: ts.SourceFile): Map<string, { specifier: string; name: string }> {
+  const imported = new Map<string, { specifier: string; name: string }>();
+  for (const s of source.statements) {
+    if (ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier)) {
+      const specifier = s.moduleSpecifier.text;
+      if (s.importClause?.name) imported.set(s.importClause.name.text, { specifier, name: 'default' });
+      const bindings = s.importClause?.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) imported.set(bindings.name.text, { specifier, name: '*' });
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const e of bindings.elements) imported.set(e.name.text, { specifier, name: (e.propertyName ?? e.name).text });
+      }
+    } else if (ts.isVariableStatement(s)) {
+      for (const d of s.declarationList.declarations) {
+        const specifier = requiredModule(d.initializer);
+        if (specifier === undefined) continue;
+        if (ts.isIdentifier(d.name)) {
+          imported.set(d.name.text, { specifier, name: 'default' });
+          continue;
+        }
+        for (const e of d.name.elements) {
+          if (!ts.isBindingElement(e) || !ts.isIdentifier(e.name)) continue;
+          const name = e.propertyName && ts.isIdentifier(e.propertyName) ? e.propertyName.text : e.name.text;
+          imported.set(e.name.text, { specifier, name });
+        }
+      }
+    }
+  }
+  return imported;
+}
+
 /** The name assigned by `exports.name =` or `module.exports.name =`, `default` for `module.exports =`. */
 function commonJsTarget(e: ts.Expression): string | undefined {
   const text = e.getText();
   if (text === 'module.exports') return 'default';
   return /^(?:module\.)?exports\.([\w$]+)$/.exec(text)?.[1];
 }
+
+const mainsOf = (f: z.infer<typeof entrySchema>): string[] =>
+  [f.source, f.types, f.typings, f.module, f.main, 'index', 'src/index'].filter((t) => t !== undefined);
+
+/** Name of the top-level declaration a unit id points into. */
+export const topLevelName = (id: string): string => id.slice(id.indexOf('#') + 1).split(/[.>]/)[0] ?? '';
 
 export function createImportResolver(root: string, workspace: Workspace): ImportResolver {
   const isFile = (rel: string): boolean => {
@@ -103,8 +142,20 @@ export function createImportResolver(root: string, workspace: Workspace): Import
     return rel.startsWith('..') || rel.includes('node_modules/') ? null : rel;
   };
 
+  /** A workspace package by name, read from its source even when it is not linked or built. */
+  const resolveWorkspace = (specifier: string): string | undefined => {
+    const pkg = workspace.packages.find((p) => p.name === specifier || specifier.startsWith(`${p.name}/`));
+    if (!pkg) return undefined;
+    const subpath = specifier.slice(pkg.name.length + 1);
+    const { exports } = fieldsOf(pkg);
+    const declared = exports === undefined ? undefined : subpathsOf(exports).find(([key]) => key === (subpath === '' ? '.' : `./${subpath}`));
+    if (declared) return entryFile(pkg, targetsOf(declared[1]));
+    if (subpath === '') return entryFile(pkg, mainsOf(fieldsOf(pkg)));
+    return findSource(path.posix.join(pkg.dir, subpath.replace(ANY_EXTENSION, '')));
+  };
+
   const resolveSpecifier = (fromFile: string, specifier: string): string | null | undefined => {
-    if (!specifier.startsWith('.')) return resolveBare(fromFile, specifier);
+    if (!specifier.startsWith('.')) return resolveWorkspace(specifier) ?? resolveBare(fromFile, specifier);
     const target = path.posix.join(path.posix.dirname(fromFile), specifier);
     if (ANY_EXTENSION.test(target) && isFile(target)) return target;
     return findSource(target) ?? findSource(target.replace(ANY_EXTENSION, ''));
@@ -121,27 +172,7 @@ export function createImportResolver(root: string, workspace: Workspace): Import
     exportsByFile.set(file, result);
 
     const source = ts.createSourceFile(file, readFileSync(path.join(root, file), 'utf8'), ts.ScriptTarget.Latest, true);
-    const imported = new Map<string, { specifier: string; name: string }>();
-    for (const s of source.statements) {
-      if (ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier)) {
-        const specifier = s.moduleSpecifier.text;
-        if (s.importClause?.name) imported.set(s.importClause.name.text, { specifier, name: 'default' });
-        const bindings = s.importClause?.namedBindings;
-        if (bindings && ts.isNamedImports(bindings)) {
-          for (const e of bindings.elements) imported.set(e.name.text, { specifier, name: (e.propertyName ?? e.name).text });
-        }
-      } else if (ts.isVariableStatement(s)) {
-        for (const d of s.declarationList.declarations) {
-          const specifier = requiredModule(d.initializer);
-          if (specifier === undefined) continue;
-          if (ts.isIdentifier(d.name)) imported.set(d.name.text, { specifier, name: 'default' });
-          else for (const e of d.name.elements) {
-            if (!ts.isBindingElement(e) || !ts.isIdentifier(e.name)) continue;
-            imported.set(e.name.text, { specifier, name: e.propertyName && ts.isIdentifier(e.propertyName) ? e.propertyName.text : e.name.text });
-          }
-        }
-      }
-    }
+    const imported = importsIn(source);
 
     /** The exports behind a specifier; undefined, and noted as incomplete, when it cannot be followed. */
     const open = (specifier: string): FileExports | undefined => {
@@ -273,8 +304,7 @@ export function createImportResolver(root: string, workspace: Workspace): Import
     const known = apiByPackage.get(pkg.dir);
     if (known) return known;
     const fields = fieldsOf(pkg);
-    const mains = [fields.source, fields.types, fields.typings, fields.module, fields.main, 'index', 'src/index'].filter((t) => t !== undefined);
-    const subpaths: [string, ExportsField][] = fields.exports === undefined ? [['.', mains]] : subpathsOf(fields.exports);
+    const subpaths: [string, ExportsField][] = fields.exports === undefined ? [['.', mainsOf(fields)]] : subpathsOf(fields.exports);
     const api: PublicApi = {
       targets: new Map(),
       patterns: subpaths.filter(([key]) => key.includes('*')),
@@ -344,8 +374,22 @@ export function createImportResolver(root: string, workspace: Workspace): Import
   };
 
   return {
+    localNames(file, code, declaration) {
+      const isIt = (o: Origin | undefined): boolean => o?.file === declaration.file && o.local === declaration.local;
+      const found: string[] = [];
+      for (const [local, { specifier, name }] of importsIn(ts.createSourceFile(file, code, ts.ScriptTarget.Latest))) {
+        const target = resolveSpecifier(file, specifier);
+        if (typeof target !== 'string') continue;
+        const { names } = exportsOf(target);
+        if (isIt(names.get(name))) found.push(local);
+        // `import * as x`, or `const x = require(…)` of a module that exports an object.
+        else for (const [exported, origin] of names) if (isIt(origin)) found.push(...(name === '*' || name === 'default' ? [`${local}.${exported}`] : []));
+      }
+      return found;
+    },
+
     resolve(unit, fromFile) {
-      const local = unit.id.slice(unit.id.indexOf('#') + 1).split(/[.>]/)[0] ?? '';
+      const local = topLevelName(unit.id);
       const pkg = workspace.packageOf(unit.file);
       const samePackage = fromFile === undefined ? pkg.dir === '' : workspace.packageOf(fromFile).name === pkg.name;
       if (samePackage) {

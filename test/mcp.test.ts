@@ -3,7 +3,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildIndex } from '../src/index/build.js';
-import { createServer, type ReuseIndexServer } from '../src/mcp/server.js';
+import { createServer } from '../src/mcp/server.js';
+import { createService, type Service } from '../src/service/service.js';
 import { sampleRepo } from './helpers/repo.js';
 
 const toolResult = z.object({
@@ -11,11 +12,11 @@ const toolResult = z.object({
   isError: z.boolean().optional(),
 });
 
-let running: { client: Client; server: ReuseIndexServer }[] = [];
+let running: { client: Client; service: Service }[] = [];
 afterEach(async () => {
   for (const r of running) {
     await r.client.close();
-    r.server.dispose();
+    r.service.dispose();
   }
   running = [];
 });
@@ -23,11 +24,12 @@ afterEach(async () => {
 async function connect(built: boolean, serveDims?: number): Promise<Client> {
   const { config } = sampleRepo();
   if (built) await buildIndex(config);
-  const server = createServer(serveDims === undefined ? config : { ...config, dims: serveDims });
+  const service = createService(serveDims === undefined ? config : { ...config, dims: serveDims });
+  const server = createServer(service);
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0.0.0' });
-  await Promise.all([server.server.connect(serverSide), client.connect(clientSide)]);
-  running.push({ client, server });
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  running.push({ client, service });
   return client;
 }
 
@@ -37,10 +39,10 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
 }
 
 describe('mcp server', () => {
-  it('lists exactly the four tools', async () => {
+  it('lists exactly the five tools', async () => {
     const client = await connect(true);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['find_reusable', 'get_symbol', 'index_status', 'reindex']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['acknowledge', 'find_reusable', 'get_symbol', 'index_status', 'reindex']);
   });
 
   it('find_reusable validates input', async () => {
@@ -84,6 +86,16 @@ describe('mcp server', () => {
     expect(stats).toHaveProperty('lastReport.unitsWritten');
     const found = await call(client, 'find_reusable', { intent: 'humanize duration milliseconds' });
     expect(found.isError).toBe(false);
+  });
+
+  it('acknowledge records a decision and explains what is wrong with one', async () => {
+    const client = await connect(true);
+    const candidate = 'packages/utils/src/time.ts#humanizeMs';
+    const done = await call(client, 'acknowledge', { candidate, verdict: 'new', reason: 'Needs seconds, which it drops.' });
+    expect(done.isError).toBe(false);
+    const thin = await call(client, 'acknowledge', { candidate, verdict: 'new', reason: 'ok' });
+    expect(thin.isError).toBe(true);
+    expect(thin.text).toMatch(/reason/);
   });
 
   it('read-only tools report a dims change instead of wiping the index', async () => {

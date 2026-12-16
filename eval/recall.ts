@@ -8,7 +8,8 @@ const querySchema = z
     intent: z.string().optional(),
     code: z.string().optional(),
     file: z.string().optional(),
-    expected: z.string(),
+    /** Id of the unit to find; null for a control, where nothing in the repo fits. */
+    expected: z.string().nullable(),
   })
   .refine((q) => (q.intent ?? '') !== '' || (q.code ?? '') !== '', { error: 'each query needs intent or code' });
 
@@ -21,6 +22,7 @@ export interface RecallMiss {
 }
 
 export interface RecallResult {
+  /** Queries with an expected unit. */
   total: number;
   hits: number;
   /** Hits where the result was a part of the expected unit. */
@@ -29,6 +31,9 @@ export interface RecallResult {
   recallAt3: number;
   /** Same, but counting a hit only if it also clears the configured floor. */
   recallAt3AboveFloor: number;
+  /** Queries nothing fits, and how many of them still get a result above the floor. */
+  controls: number;
+  controlsAboveFloor: number;
   misses: RecallMiss[];
 }
 
@@ -49,6 +54,7 @@ export async function runRecall(
     let hits = 0;
     let aboveFloor = 0;
     let hitsByFragment = 0;
+    let controlsAboveFloor = 0;
     const misses: RecallMiss[] = [];
     for (const q of queries) {
       const top = await searcher.findReusable({
@@ -57,6 +63,10 @@ export async function runRecall(
         ...(q.file !== undefined && { file: q.file }),
         k: 3,
       });
+      if (q.expected === null) {
+        if (top.some((c) => c.score >= config.floorScore)) controlsAboveFloor++;
+        continue;
+      }
       const hit = top.find((c) => (c.fragment?.parentId ?? c.id) === q.expected);
       if (hit) {
         hits++;
@@ -66,13 +76,15 @@ export async function runRecall(
         misses.push({ query: q.intent ?? q.code ?? '', expected: q.expected, got: top.map((c) => c.id) });
       }
     }
-    const total = queries.length;
+    const total = queries.filter((q) => q.expected !== null).length;
     return {
       total,
       hits,
       hitsByFragment,
       recallAt3: total === 0 ? 0 : hits / total,
       recallAt3AboveFloor: total === 0 ? 0 : aboveFloor / total,
+      controls: queries.length - total,
+      controlsAboveFloor,
       misses,
     };
   } finally {

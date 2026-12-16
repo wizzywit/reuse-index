@@ -1,0 +1,232 @@
+[
+  {
+    "intent": "I need a small animated wheel to show while data is loading, in a few sizes and a light or dark colour, with a hidden label for screen readers.",
+    "file": "src/components/ui/busy-indicator.tsx",
+    "expected": "src/components/ui/spinner/spinner.tsx#Spinner"
+  },
+  {
+    "intent": "I'm building a popup that asks the user to confirm before something risky happens, with my own button that opens it, a confirm button, a cancel button, and it should close itself once the action finishes.",
+    "file": "src/components/ui/prompt-modal.tsx",
+    "expected": "src/components/ui/dialog/confirmation-dialog/confirmation-dialog.tsx#ConfirmationDialog"
+  },
+  {
+    "intent": "I need a panel that slides in from the side holding a form, with a heading, a close button and a submit button, and that shuts itself when the save has completed.",
+    "file": "src/features/teams/components/side-form-panel.tsx",
+    "expected": "src/components/ui/form/form-drawer.tsx#FormDrawer"
+  },
+  {
+    "intent": "I want a generic grid for listing records: pass the rows and column definitions, allow custom cell rendering per column, and show a friendly message when there are no rows.",
+    "file": "src/features/teams/components/teams-grid.tsx",
+    "expected": "src/components/ui/table/table.tsx#Table"
+  },
+  {
+    "intent": "I need a row of page links under a list with previous and next, the current page highlighted and dots when there are more pages hidden.",
+    "file": "src/components/ui/page-links.tsx",
+    "expected": "src/components/ui/table/pagination.tsx#TablePagination"
+  },
+  {
+    "intent": "I need to show user-written markdown on screen as formatted text, and make sure any dangerous HTML in it is stripped out.",
+    "file": "src/features/teams/components/team-notes.tsx",
+    "expected": "src/components/ui/md-preview/md-preview.tsx#MDPreview"
+  },
+  {
+    "intent": "I'm making a single pop-up message card with an icon that depends on whether it's info, success, warning or error, and a button to dismiss it.",
+    "file": "src/components/ui/toast-card.tsx",
+    "expected": "src/components/ui/notifications/notification.tsx#Notification"
+  },
+  {
+    "intent": "I need a wrapper that only shows its contents to people with certain roles or when a permission check passes, otherwise shows an optional replacement.",
+    "file": "src/components/access-gate.tsx",
+    "expected": "src/lib/authorization.tsx#Authorization"
+  },
+  {
+    "intent": "I need a standard page shell that sets the browser tab title, shows a large heading, and puts the page content in a centered padded container.",
+    "file": "src/components/layouts/page-shell.tsx",
+    "expected": "src/components/layouts/content-layout.tsx#ContentLayout"
+  },
+  {
+    "intent": "I'm building a centered card layout for sign-in style pages with a logo and heading, which sends people away to their intended page if they are already signed in.",
+    "file": "src/components/layouts/guest-layout.tsx",
+    "expected": "src/components/layouts/auth-layout.tsx#AuthLayout"
+  },
+  {
+    "intent": "I need a full-screen fallback for when the whole app crashes, showing an apology and a button that reloads from the site root.",
+    "file": "src/components/errors/crash-screen.tsx",
+    "expected": "src/components/errors/main.tsx#MainErrorFallback"
+  },
+  {
+    "intent": "I need a labelled dropdown field fed by a list of options, wired to the form library, that shows a validation message underneath.",
+    "file": "src/components/ui/form/dropdown-field.tsx",
+    "expected": "src/components/ui/form/select.tsx#Select"
+  },
+  {
+    "intent": "I need a way to set the page title shown in the browser tab with the product name appended, plus a meta description.",
+    "file": "src/components/seo/page-meta.tsx",
+    "expected": "src/components/seo/head.tsx#Head"
+  },
+  {
+    "intent": "I need a form wrapper that takes a validation schema and a submit callback, hooks up the form library with it, and hands the form methods to its children.",
+    "file": "src/components/ui/form/schema-form.tsx",
+    "expected": "src/components/ui/form/form.tsx#Form"
+  },
+  {
+    "intent": "I need a tiny state helper for showing and hiding something like a modal, giving me open, close and toggle functions.",
+    "file": "src/hooks/use-visibility.ts",
+    "expected": "src/hooks/use-disclosure.ts#useDisclosure"
+  },
+  {
+    "intent": "I need a global store to queue up on-screen status messages, add one, and remove one by its id.",
+    "file": "src/stores/messages.ts",
+    "expected": "src/components/ui/notifications/notifications-store.ts#useNotifications"
+  },
+  {
+    "intent": "I need a hook that tells me the current signed-in person's role and gives me a function to test whether they hold one of a given list of roles.",
+    "file": "src/hooks/use-permissions.ts",
+    "expected": "src/lib/authorization.tsx#useAuthorization"
+  },
+  {
+    "intent": "I need a data-fetching hook that loads one page of the threads list from the server, with optional page number and query overrides.",
+    "file": "src/features/discussions/hooks/use-threads.ts",
+    "expected": "src/features/discussions/api/get-discussions.ts#useDiscussions"
+  },
+  {
+    "intent": "I need a hook that loads the list of groups people can join, which can be switched off until it is needed.",
+    "file": "src/features/teams/hooks/use-groups.ts",
+    "expected": "src/features/teams/api/get-teams.ts#useTeams"
+  },
+  {
+    "intent": "I need a mutation hook for removing a person's account that refreshes the cached people list when it succeeds.",
+    "file": "src/features/users/hooks/use-remove-account.ts",
+    "expected": "src/features/users/api/delete-user.ts#useDeleteUser"
+  },
+  {
+    "intent": "I need a mutation hook that saves edits to an existing thread's title and body and then re-fetches the cached version of that thread.",
+    "file": "src/features/discussions/hooks/use-save-thread.ts",
+    "expected": "src/features/discussions/api/update-discussion.ts#useUpdateDiscussion"
+  },
+  {
+    "intent": "I need a hook for loading replies under a thread that fetches more pages on demand, starting from page one.",
+    "file": "src/features/comments/hooks/use-replies.ts",
+    "expected": "src/features/comments/api/get-comments.ts#useInfiniteComments"
+  },
+  {
+    "intent": "I need a helper to join conditional CSS class names together and resolve conflicting Tailwind utilities.",
+    "file": "src/utils/classes.ts",
+    "expected": "src/utils/cn.ts#cn"
+  },
+  {
+    "intent": "I need a function that turns a millisecond timestamp into a readable string like a long month name, day, year and a 12-hour time.",
+    "file": "src/utils/time.ts",
+    "expected": "src/utils/format.ts#formatDate"
+  },
+  {
+    "intent": "I need the raw request function that fetches a single thread by its id from the backend, without any React in it.",
+    "file": "src/features/discussions/api/fetch-thread.ts",
+    "expected": "src/features/discussions/api/get-discussion.ts#getDiscussion"
+  },
+  {
+    "intent": "I need the plain function that posts a new reply with its body and thread id to the server and returns the saved reply.",
+    "file": "src/features/comments/api/post-reply.ts",
+    "expected": "src/features/comments/api/create-comment.ts#createComment"
+  },
+  {
+    "intent": "I need the bare request function that fetches every account from the server, no hooks involved.",
+    "file": "src/features/users/api/fetch-accounts.ts",
+    "expected": "src/features/users/api/get-users.ts#getUsers"
+  },
+  {
+    "intent": "I need the plain function that sends the edited personal details (name, email, about-me text) to the profile endpoint.",
+    "file": "src/features/users/api/save-details.ts",
+    "expected": "src/features/users/api/update-profile.ts#updateProfile"
+  },
+  {
+    "intent": "I need the configuration object for a query that keeps loading further pages of replies, including how to figure out the next page number or stop at the end.",
+    "file": "src/features/comments/api/replies-query.ts",
+    "expected": "src/features/comments/api/get-comments.ts#getInfiniteCommentsQueryOptions"
+  },
+  {
+    "intent": "I need a function that builds the browser router from a list of lazily loaded pages, sharing the data cache client with their loaders.",
+    "file": "src/app/build-routes.tsx",
+    "expected": "src/app/router.tsx#createAppRouter"
+  },
+  {
+    "intent": "I need a function that reads the build-time environment variables with a prefix, validates them against a schema, and throws a readable list of what is missing or wrong.",
+    "file": "src/config/settings.ts",
+    "expected": "src/config/env.ts#createEnv"
+  },
+  {
+    "intent": "I need a request hook function for the HTTP client that adds a JSON accept header and makes cookies get sent along with every call.",
+    "file": "src/lib/http-setup.ts",
+    "expected": "src/lib/api-client.ts#authRequestInterceptor"
+  },
+  {
+    "intent": "In the side menu, I only want to show the admin-only links when the person has the admin role, building the link list from the route helpers.",
+    "file": "src/components/layouts/admin-sidebar.tsx",
+    "expected": "src/components/layouts/dashboard-layout.tsx#DashboardLayout"
+  },
+  {
+    "intent": "Before a thread page renders I want to preload the thread and its replies into the cache, reusing anything already cached, using the route param.",
+    "file": "src/app/routes/app/threads/thread.tsx",
+    "expected": "src/app/routes/app/discussions/discussion.tsx#clientLoader"
+  },
+  {
+    "intent": "When the mouse moves over a row's link in the list, I want to warm the cache for the target page's data so it opens instantly.",
+    "file": "src/features/teams/components/teams-table.tsx",
+    "expected": "src/features/discussions/components/discussions-list.tsx#DiscussionsList"
+  },
+  {
+    "intent": "On the sign-up page I want the list of existing groups to be requested only after the person flips the switch to join one.",
+    "file": "src/app/routes/auth/signup.tsx",
+    "expected": "src/app/routes/auth/register.tsx#RegisterRoute"
+  },
+  {
+    "intent": "I need a way to edit the text of a reply I already posted and save the change.",
+    "file": "src/features/comments/components/edit-comment.tsx",
+    "expected": null
+  },
+  {
+    "intent": "I want a search box that filters the list of threads by keyword as the user types.",
+    "file": "src/features/discussions/components/discussion-search.tsx",
+    "expected": null
+  },
+  {
+    "intent": "I need a forgot-password form that emails the user a link to choose a new password.",
+    "file": "src/features/auth/components/forgot-password-form.tsx",
+    "expected": null
+  },
+  {
+    "intent": "I need a control that lets the viewer choose how many rows appear per page in a table.",
+    "file": "src/components/ui/table/page-size-select.tsx",
+    "expected": null
+  },
+  {
+    "intent": "I need an admin action that changes another user's role between admin and regular user.",
+    "file": "src/features/users/api/update-user-role.ts",
+    "expected": null
+  },
+  {
+    "intent": "I need a function that shows a time as relative text like '3 hours ago'.",
+    "file": "src/utils/relative-time.ts",
+    "expected": null
+  },
+  {
+    "intent": "I need a hook that delays updating a value until the user stops typing for a moment.",
+    "file": "src/hooks/use-debounced-value.ts",
+    "expected": null
+  },
+  {
+    "intent": "I need a round avatar that shows a person's initials when they have no picture.",
+    "file": "src/components/ui/avatar/avatar.tsx",
+    "expected": null
+  },
+  {
+    "intent": "I need a light and dark theme toggle that remembers the choice between visits.",
+    "file": "src/components/theme-toggle.tsx",
+    "expected": null
+  },
+  {
+    "intent": "I need a like button with a counter on each thread so people can react to it.",
+    "file": "src/features/discussions/components/like-button.tsx",
+    "expected": null
+  }
+]

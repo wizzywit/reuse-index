@@ -43,7 +43,9 @@ export class SummaryInputError extends Error {
 const CODE_LIMIT = 6000;
 const MAX_LENGTH = 600;
 const MAX_SENTENCES = 3;
-const CHANGED = 'the code changed; list pending units again';
+const CHANGED = 'bodyHash does not match: it was copied wrong, or the code changed; list pending units again';
+/** Agents copy the hash by hand, so they get a short one. */
+const HASH_LENGTH = 10;
 
 const entriesSchema = z.array(z.object({ id: z.string(), bodyHash: z.string(), summary: z.string() }));
 
@@ -67,7 +69,7 @@ export function pendingSummaries(config: Config, options: PendingOptions = {}): 
       remaining: pending.length,
       units: pending.slice(0, options.limit ?? pending.length).map((u) => ({
         id: u.id,
-        bodyHash: u.bodyHash,
+        bodyHash: u.bodyHash.slice(0, HASH_LENGTH),
         kind: u.kind,
         signature: u.signature,
         code: u.code.slice(0, CODE_LIMIT),
@@ -109,11 +111,11 @@ export async function applySummaries(
       const text = summary.replace(/\s+/g, ' ').trim();
       let reason: string | null = null;
       if (!unit) reason = 'no such unit';
-      else if (unit.bodyHash !== bodyHash) reason = CHANGED;
+      else if (bodyHash.length < HASH_LENGTH || !unit.bodyHash.startsWith(bodyHash)) reason = CHANGED;
       else if (!acceptsGenerated(unit)) reason = 'the unit is described by its own docs';
       else reason = problemWith(text, unit);
-      if (reason === null) accepted.set(bodyHash, { id, summary: text });
-      else rejected.push({ id, reason });
+      if (reason !== null) rejected.push({ id, reason });
+      else if (unit) accepted.set(unit.bodyHash, { id, summary: text });
     }
 
     // Copies of the same code share the summary.

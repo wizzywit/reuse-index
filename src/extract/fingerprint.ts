@@ -109,7 +109,7 @@ function parse(fp: string): ParsedFingerprint | null {
 }
 
 /** Jaccard similarity of two multisets; 1 when both are empty. */
-function jaccard(a: readonly string[], b: readonly string[]): number {
+export function jaccard(a: readonly string[], b: readonly string[]): number {
   if (a.length === 0 && b.length === 0) return 1;
   const counts = new Map<string, number>();
   for (const x of a) counts.set(x, (counts.get(x) ?? 0) + 1);

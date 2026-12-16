@@ -1,8 +1,7 @@
 # reuse-index — agent notes
 
-Local, reuse-first code index for coding agents (TS/JS/React). Milestone 1 (index + search + MCP) is
-on branch `m1-index-and-search`, milestone 2 (summaries, fragments, dependencies) on
-`m2-summaries-and-fragments`. Spec: https://claude.ai/artifact/VBY2zQzXugJDZtZ3NX5Jm3.
+Local, reuse-first code index for coding agents (TS/JS/React). Milestones 1 to 6 of the spec
+are implemented except for the agent eval. Spec: https://claude.ai/artifact/VBY2zQzXugJDZtZ3NX5Jm3.
 Plans: `docs/superpowers/plans/`.
 
 ## Conventions
@@ -23,19 +22,22 @@ Plans: `docs/superpowers/plans/`.
 - `src/summaries` pending/apply generated summaries · `skills/` agent skills
 - `src/store` SQLite + FTS5 + sqlite-vec · `src/embed` embedders · `src/index` incremental build
 - `src/search` hybrid search + verdicts · `src/mcp` MCP server · `src/cli.ts`, `src/bin.ts` CLI
+- `src/service` one repo's index, shared by CLI, MCP and daemon · `src/daemon` socket server and client
+- `src/hook.ts` hook script (Node built-ins only, must stay fast) · `src/hooks` edit checks
+- `src/ledger` acknowledgements · `src/refs` callers and tests · `src/refactor` extraction · `src/init.ts`
+- `.claude-plugin/`, `hooks/` Claude Code plugin
 - `eval/` recall@3 runner · `test/fixtures/sample-repo` sample monorepo
 
 ## Next steps (open)
 
-1. Report, do not tune: the 0.6 floor drops correct hits (recall@3 0.85, above floor 0.69 on this repo's
-   own source, see README). The spec tunes thresholds on half the tasks of a real repo and reports on the
-   other half.
-2. Milestone 3 (skill, SessionStart and PreToolUse hooks in inject-only mode, daemon) is gated on that eval.
-   Open question in the spec: which repo seeds it, a private production codebase (needs approval) or an
-   open-source React app.
-3. Known limits of milestone 2:
+1. Agent eval (spec, "Eval plan"): about 360 Claude sessions, so it needs the owner's go-ahead. Until it has
+   run, `hooks.mode` stays `advise` and the thresholds stay as they are: report, do not tune.
+   Recall on a real React app is 0.89 with summaries (target 0.80), 0.78 above the floor; only 1 of 36 hits
+   reaches the 0.85 gate.
+2. npm release: `npm publish` is the owner's step. `.claude-plugin/marketplace.json` points at the npm
+   package, because the GitHub repo has no `dist/`.
+3. Known limits:
    - functions nested in another function are reachable only as fragments of it
    - a body without blank lines is one statement group, so it yields no fragment
-   - a fragment can cover almost all of its parent (one big `switch`), which costs a second summary
-   - import resolution follows relative re-exports only, not one workspace package re-exporting another
-   - fingerprints of types with many members are long (up to ~16k characters for ts-morph's own types)
+   - `callers` and `testedBy` follow imports by name; uses through variables are missed
+   - extraction of hook clusters whose statements are not adjacent is left to a person

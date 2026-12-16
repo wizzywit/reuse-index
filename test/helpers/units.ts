@@ -17,6 +17,7 @@ export function makeUnit(overrides: Partial<Unit> & Pick<Unit, 'id' | 'name' | '
     bodyHash: 'h',
     fragment: null,
     origin: 'source',
+    reactShape: null,
     ...overrides,
   };
 }

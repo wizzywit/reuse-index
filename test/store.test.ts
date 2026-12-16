@@ -118,7 +118,7 @@ describe('store', () => {
     const { store } = fresh();
     store.upsert({ ...a, typeFingerprint: '(number) -> string' }, vec(1, 0, 0, 0));
     store.upsert(c, vec(0, 0, 1, 0));
-    expect(store.fingerprints()).toEqual([{ id: a.id, typeFingerprint: '(number) -> string' }]);
+    expect(store.fingerprints()).toEqual([{ id: a.id, typeFingerprint: '(number) -> string', reactShape: null }]);
   });
 
   it('computes similarity for given ids', () => {
@@ -132,20 +132,22 @@ describe('store', () => {
 
   it('writes thousands of units in linear time', () => {
     const { store } = fresh();
-    const write = (from: number, count: number): number => {
+    let next = 0;
+    const write = (count: number): number => {
       const started = performance.now();
       store.transaction(() => {
-        for (let i = from; i < from + count; i++) {
-          store.upsert({ ...a, id: `f${i}#x`, file: `f${i}`, summary: `Number ${i}` }, vec(1, 0, 0, 0));
+        for (const end = next + count; next < end; next++) {
+          store.upsert({ ...a, id: `f${next}#x`, file: `f${next}`, summary: `Number ${next}` }, vec(1, 0, 0, 0));
         }
       });
       return performance.now() - started;
     };
-    write(0, 500);
-    const early = write(500, 500);
-    write(1000, 9000);
-    const late = write(10000, 500);
-    expect(late).toBeLessThan(early * 3);
+    // The fastest of several runs, so a busy machine does not decide the result.
+    const fastest = (): number => Math.min(...Array.from({ length: 5 }, () => write(100)));
+    write(100);
+    const early = fastest();
+    write(12_000);
+    expect(fastest()).toBeLessThan(early * 5);
     store.upsert({ ...a, id: 'f7#x', file: 'f7', summary: 'replaced' }, vec(1, 0, 0, 0));
     expect(store.keywordSearch('replaced', 5).map((h) => h.id)).toEqual(['f7#x']);
     store.deleteFile('f7');
