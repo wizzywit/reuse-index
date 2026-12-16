@@ -50,4 +50,34 @@ describe('callers and tests of a unit', () => {
     const r = await detail({}, 'packages/ui/src/Avatar.tsx#Avatar');
     expect(r.callers).toEqual(['apps/web/src/pages/Report.tsx#ReportPage']);
   });
+
+  it('follows a unit through variables, objects and destructuring', async () => {
+    const r = await detail(
+      {
+        'packages/utils/src/aliases.ts':
+          "import { slugify } from './strings';\nimport * as strings from './strings';\nconst local = slugify;\nexport const exported = local;\nexport const helpers = { slugify, url: slugify, other: 1 };\nconst { slugify: picked } = strings;\nexport const viaLocal = (s: string) => local(s);\nexport const viaPicked = (s: string) => picked(s);\nexport const unrelated = (s: string) => s;\n",
+        'packages/utils/src/far.ts':
+          "import { exported, helpers } from './aliases';\nimport * as all from './aliases';\nexport const viaExported = (s: string) => exported(s);\nexport const viaObject = (s: string) => helpers.url(s);\nexport const viaBoth = (s: string) => all.helpers.slugify(s);\nexport const notIt = () => helpers.other;\n",
+        'packages/utils/src/far.test.ts': "import { exported } from './aliases';\nexported('x');\n",
+      },
+      SLUG,
+    );
+    expect(r.callers).toEqual([
+      'packages/utils/src/aliases.ts#viaLocal',
+      'packages/utils/src/aliases.ts#viaPicked',
+      'packages/utils/src/far.ts#viaBoth',
+      'packages/utils/src/far.ts#viaExported',
+      'packages/utils/src/far.ts#viaObject',
+      'packages/utils/src/strings.ts#toSlug',
+    ]);
+    expect(r.testedBy).toEqual(['packages/utils/src/far.test.ts']);
+  });
+
+  it('ends when variables refer to each other', async () => {
+    const r = await detail(
+      { 'packages/utils/src/loop.ts': "import { slugify } from './strings';\nexport var a = b;\nexport var b = a ?? slugify;\nexport var c = slugify;\nexport var d = c;\nexport const viaD = () => d('x');\n" },
+      SLUG,
+    );
+    expect(r.callers).toContain('packages/utils/src/loop.ts#viaD');
+  });
 });

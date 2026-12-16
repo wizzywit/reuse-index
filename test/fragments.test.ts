@@ -206,3 +206,100 @@ export function Page({ user, items }: { user: { name: string }; items: string[] 
     expect(f.typeFingerprint).toBe('({{string}}) -> jsx');
   });
 });
+
+describe('functions inside a function', () => {
+  const DEFAULTS = undefined;
+  const nested = (code: string): ExtractedUnit[] => split(code, DEFAULTS).filter((u) => u.fragment?.shape === 'function');
+
+  it('are indexed on their own, also in a small unit', () => {
+    const f = only(
+      nested(`export function report(rows: string[]): string[] {
+  /** Trims a label and cuts it to 20 characters. */
+  const shorten = (label: string): string => label.trim().slice(0, 20);
+  return rows.map(shorten);
+}`),
+    );
+    expect(f.id).toBe('src/mem.tsx#report>shorten');
+    expect(f.name).toBe('report > shorten');
+    expect(f.signature).toBe('const shorten = (label: string): string');
+    expect(f.typeFingerprint).toBe('(string) -> string');
+    expect(f.summary).toBe('Trims a label and cuts it to 20 characters.');
+    expect(f.code).toBe('const shorten = (label: string): string => label.trim().slice(0, 20);');
+    expect(f.fragment).toEqual({ parentId: 'src/mem.tsx#report', shape: 'function', freeVars: [], writesOuter: false, usesThis: false });
+  });
+
+  it('covers declarations, deeper levels and methods', () => {
+    const ids = nested(`export function outer(a: string) {
+  function first(x: string) { return x.trim(); }
+  if (a) { const second = function (x: string) { return first(x); }; second(a); }
+}
+export class Box {
+  run(a: string) { const third = (x: number) => x * 2; return third(a.length); }
+}`).map((u) => u.id);
+    expect(ids).toContain('src/mem.tsx#outer>first');
+    expect(ids).toContain('src/mem.tsx#Box.run>third');
+  });
+
+  it('lists what it uses from the function around it', () => {
+    const f = only(
+      nested(`export function outer(limit: number) {
+  const check = (n: number) => {
+    const a = n + 1;
+    const b = a * 2;
+    const c = b - 3;
+    const d = c / 4;
+    return d > limit;
+  };
+  return check;
+}`),
+    );
+    expect(f.fragment?.freeVars).toEqual(['limit']);
+  });
+
+  it('leaves out small handlers that only make sense where they are', () => {
+    expect(
+      nested(`export function Panel() {
+  const [open, setOpen] = useState(false);
+  const toggle = () => setOpen(!open);
+  const close = () => { window.close(); };
+  const pick = (id: string) => setOpen(id === 'x');
+  return <button onClick={toggle} onBlur={close} onFocus={() => pick('x')} />;
+}
+declare function useState<T>(v: T): [T, (v: T) => void];`),
+    ).toEqual([]);
+  });
+});
+
+describe('a body without blank lines', () => {
+  const dense = NORMALIZER.replace(/\n\n/g, '\n');
+
+  it('is split at its comments', () => {
+    const f = only(split(dense));
+    expect(f.code.startsWith('const seen')).toBe(true);
+    expect(f.code.trimEnd().endsWith('}')).toBe(true);
+    expect(f.signature).toBe('(rows: string[]) => string[]');
+  });
+
+  it('is split around a loop and the variables it fills when it has no comments', () => {
+    const f = only(split(dense.replace('  // Removes duplicate rows, ignoring case.\n', '')));
+    expect(f.code.startsWith('const seen')).toBe(true);
+    expect(f.code).not.toContain('header');
+    expect(f.signature).toBe('(rows: string[]) => string[]');
+  });
+
+  it('yields nothing when the loop and its variables are all there is', () => {
+    expect(
+      split(`export function unique(rows: string[]): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const row of rows) {
+    const key = row.trim();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(row);
+  }
+  return clean;
+}`),
+    ).toEqual([]);
+  });
+});

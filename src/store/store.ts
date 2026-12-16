@@ -75,7 +75,7 @@ const unitSchema = z.object({
   fragment: z
     .object({
       parentId: z.string(),
-      shape: z.enum(['statements', 'hooks', 'jsx']),
+      shape: z.enum(['statements', 'hooks', 'jsx', 'function']),
       freeVars: z.array(z.string()),
       writesOuter: z.boolean(),
       usesThis: z.boolean(),
