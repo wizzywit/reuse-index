@@ -1,0 +1,125 @@
+[
+  {
+    "id": "device-card-finish-time",
+    "kind": "reuse",
+    "prompt": "On the device cards of the admin dashboard, show for a device that is playing something at what time of day it will be finished (for example 10:45 PM). Work it out from the runtime and how far playback has got, assume normal speed, and write the time in the user's own clock format.",
+    "expected": [
+      "src/components/mediainfo/EndsAt.tsx#EndsAt",
+      "src/components/mediainfo/mediainfo.js#getEndsAtFromPosition"
+    ]
+  },
+  {
+    "id": "cast-menu-now-playing",
+    "kind": "reuse",
+    "prompt": "In the new app layout, the toolbar menu that opens while you are connected to another player only shows the device. Add what is playing there at the top: for an episode the series and below it season, number and title like \"2.5 - The Visit\", for music the title and below it all artists separated by commas, for a movie the title and below it the year. Show nothing if nothing is playing.",
+    "expected": [
+      "src/apps/legacy/features/playback/utils/itemText.ts#getItemTextLines"
+    ]
+  },
+  {
+    "id": "saved-installations-url",
+    "kind": "reuse",
+    "prompt": "On the page where people pick which of their saved Jellyfin installations to connect to, two entries can have the same title. Show the URL below the title on each card: the one that was used for the last connection (local, remote or typed in by hand), and if that is not known, the first one we have, preferring the one typed in by hand.",
+    "expected": [
+      "src/lib/jellyfin-apiclient/utils/getServerAddress.ts#getServerAddress"
+    ]
+  },
+  {
+    "id": "task-progress-locale",
+    "kind": "reuse",
+    "prompt": "The figure next to the progress bar of a running scheduled task in the dashboard is always written like \"45%\". Write it the way the user's date and number language setting does it, for example with a space before the sign in French or with Arabic digits, still without decimals.",
+    "expected": [
+      "src/utils/number.ts#toPercentString"
+    ]
+  },
+  {
+    "id": "users-online-dot",
+    "kind": "reuse",
+    "prompt": "On the users page of the dashboard, put a green dot on the card of everybody who is connected with at least one device right now. When somebody connects while the page is open, the dot has to show up without a reload.",
+    "expected": [
+      "src/apps/dashboard/features/sessions/hooks/useLiveSessions.ts#useLiveSessions"
+    ]
+  },
+  {
+    "id": "slash-opens-search",
+    "kind": "reuse",
+    "prompt": "In the new app layout, pressing the / key anywhere should do the same as clicking the magnifier in the toolbar. It must not do that while somebody is typing in a text field or a multi-line field, but it should still work when a checkbox, a radio or a submit input has the focus.",
+    "expected": [
+      "src/scripts/keyboardNavigation.js#isInteractiveElement"
+    ]
+  },
+  {
+    "id": "join-group-feedback",
+    "kind": "reuse",
+    "prompt": "When somebody joins a group from the SyncPlay menu in the toolbar of the new app layout, the menu closes as soon as the server has answered, even if joining then goes wrong. Keep it open until the SyncPlay manager has triggered 'enabled', and if that has not happened after 10 seconds, close it and show a message that joining did not work. Leave no listeners or timers behind in either case.",
+    "expected": [
+      "src/plugins/syncPlay/core/Helper.ts#waitForEventOnce"
+    ]
+  },
+  {
+    "id": "pagination-arrow-keys",
+    "kind": "reuse",
+    "prompt": "In the libraries of the new app layout, when one of the two paging buttons has the focus, the left arrow key should go to the previous page and the right arrow key to the next page. When the interface is in Arabic, Hebrew or another language that is written in the opposite direction, it has to be the other way round.",
+    "expected": [
+      "src/lib/globalize/index.js#getIsRTL",
+      "src/lib/globalize/index.js#getIsElementRTL"
+    ]
+  },
+  {
+    "id": "task-list-schedule",
+    "kind": "reuse",
+    "prompt": "In the list of scheduled tasks in the dashboard, show under each task when it runs by itself, for example \"Daily at 3:00 AM\", \"Every 15 minutes\" or \"On application startup\", in the user's language and clock format. If a task has several schedules, separate them with commas.",
+    "expected": [
+      "src/apps/dashboard/features/tasks/utils/edit.ts#getTriggerFriendlyName"
+    ]
+  },
+  {
+    "id": "task-category-filter",
+    "kind": "reuse",
+    "prompt": "Add a dropdown at the top of the scheduled tasks page in the dashboard to show only one category. The choice has to be part of the page's URL, so that a reload or a shared link shows the same list, and following a link with another category updates the dropdown. With \"All\" selected, nothing about it should be left in the URL, and other values in the URL must stay as they are.",
+    "expected": [
+      "src/hooks/useSearchParam.ts#useSearchParam"
+    ]
+  },
+  {
+    "id": "disclaimer-preview",
+    "kind": "reuse",
+    "prompt": "On the branding page of the dashboard, show below the login disclaimer field how the disclaimer will look on the sign-in page. It should have the same formatting as there and change while you type, and scripts in the text must never run. If the field is empty, show \"No disclaimer\" instead.",
+    "expected": [
+      "src/components/MarkdownBox.tsx#MarkdownBox"
+    ]
+  },
+  {
+    "id": "book-reader-heart",
+    "kind": "reuse",
+    "prompt": "Add a heart at the right end of the top bar in the book reader. Clicking it likes the book, clicking it again takes that back, and it is red while the book is liked. It has to be saved on the server for the current user, so that the book is listed with the other hearted titles on the second tab of the home screen.",
+    "expected": [
+      "src/elements/emby-ratingbutton/FavoriteButton.tsx#FavoriteButton",
+      "src/apps/modern/features/libraries/hooks/api/useToggleFavorite.ts#useToggleFavoriteMutation"
+    ]
+  },
+  {
+    "id": "activity-csv",
+    "kind": "control",
+    "prompt": "On the activity page of the dashboard, add a button that saves the entries that are shown at the moment as a CSV file with the columns date, severity, name and type. Values that contain commas, quotes or line breaks have to be escaped so that a spreadsheet opens the file correctly.",
+    "expected": []
+  },
+  {
+    "id": "password-strength",
+    "kind": "control",
+    "prompt": "On the profile page where people change their password, show below the new password whether it is weak, fair or strong while they type. Judge it by length and by how many kinds of characters it has (lower case, upper case, digits, symbols); anything under 8 characters is weak.",
+    "expected": []
+  },
+  {
+    "id": "reader-keep-awake",
+    "kind": "control",
+    "prompt": "While a book is open in the book reader, the screen of a phone or tablet should not switch off. Ask the browser to keep it on, ask again when somebody comes back to the tab, and let go of it when the book is closed. Browsers that cannot do this should just carry on as before.",
+    "expected": []
+  },
+  {
+    "id": "branding-unsaved-warning",
+    "kind": "control",
+    "prompt": "If somebody has changed the custom CSS or the login disclaimer on the branding page of the dashboard and then closes or reloads the browser tab without saving, the browser should warn them that the changes will be lost. Build it so that other dashboard pages can use it later.",
+    "expected": []
+  }
+]
