@@ -211,9 +211,9 @@ Results with Qwen3-Embedding-0.6B (q8, 256 dims):
 | Code | Index | Recall@3 | Recall@3 above floor |
 | --- | --- | --- | --- |
 | This repository at `41a5320`, 26 queries | Milestone 1 | 0.58 | 0.27 |
-| This repository at `41a5320`, 26 queries | With fragments | 0.58 | 0.23 |
-| This repository at `41a5320`, 26 queries | With fragments and generated summaries | 0.88 | 0.58 |
-| Sample fixture, 8 queries | With fragments, no generated summaries | 1.0 | 0.75 |
+| This repository at `41a5320`, 26 queries | Current, without generated summaries | 0.73 | 0.35 |
+| This repository at `41a5320`, 26 queries | Current, with generated summaries | 0.85 | 0.69 |
+| Sample fixture, 8 queries | Current, without generated summaries | 1.0 | 0.88 |
 
 The queries for this repository ([`eval/queries.self.json`](eval/queries.self.json)) were written before the
 summaries, and the agent that wrote the summaries did not see them.

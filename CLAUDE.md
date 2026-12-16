@@ -27,7 +27,7 @@ Plans: `docs/superpowers/plans/`.
 
 ## Next steps (open)
 
-1. Report, do not tune: the 0.6 floor drops correct hits (recall@3 0.88, above floor 0.58 on this repo's
+1. Report, do not tune: the 0.6 floor drops correct hits (recall@3 0.85, above floor 0.69 on this repo's
    own source, see README). The spec tunes thresholds on half the tasks of a real repo and reports on the
    other half.
 2. Milestone 3 (skill, SessionStart and PreToolUse hooks in inject-only mode, daemon) is gated on that eval.
