@@ -3,6 +3,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { ConfigError } from '../config.js';
 import type { RemoteService } from '../daemon/remote.js';
+import { AcknowledgeError, VERDICTS } from '../ledger/ledger.js';
 import { IndexMissingError, QueryValidationError } from '../search/search.js';
 import type { Service } from '../service/service.js';
 import type { Query } from '../types.js';
@@ -21,7 +22,8 @@ async function answer(work: () => Promise<CallToolResult>): Promise<CallToolResu
   try {
     return await work();
   } catch (err) {
-    if (err instanceof QueryValidationError || err instanceof IndexMissingError || err instanceof ConfigError) return fail(err.message);
+    const expected = [QueryValidationError, IndexMissingError, ConfigError, AcknowledgeError];
+    if (err instanceof Error && expected.some((type) => err instanceof type)) return fail(err.message);
     throw err;
   }
 }
@@ -70,6 +72,27 @@ export function createServer(service: RemoteService | Service): McpServer {
       answer(async () => {
         const unit = await service.symbol(id);
         return unit ? ok(unit) : fail(`no unit with id ${id}`);
+      }),
+  );
+
+  server.registerTool(
+    'acknowledge',
+    {
+      title: 'Record a reuse decision',
+      description:
+        'Record what you decided about a candidate, after you compared it with what you need. ' +
+        'Lets an edit through that was blocked because of this candidate; retry the edit afterwards. ' +
+        'People review these reasons, so name the concrete difference.',
+      inputSchema: {
+        candidate: z.string().describe('Id of the candidate, as given in the block or by find_reusable'),
+        verdict: z.enum(VERDICTS).describe('reuse, compose, extract, extend, or new when nothing fits'),
+        reason: z.string().describe('One sentence on why, e.g. "Needs seconds, which humanizeMs drops."'),
+      },
+    },
+    ({ candidate, verdict, reason }) =>
+      answer(async () => {
+        await service.acknowledge({ candidate, verdict, reason });
+        return ok({ recorded: true });
       }),
   );
 

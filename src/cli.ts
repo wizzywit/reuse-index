@@ -11,6 +11,7 @@ import { request } from './daemon/client.js';
 import { socketPath } from './daemon/protocol.js';
 import { connectedService } from './daemon/remote.js';
 import { startDaemon } from './daemon/server.js';
+import { createLedger } from './ledger/ledger.js';
 import { createService } from './service/service.js';
 import type { Query } from './types.js';
 import { openStore, storeExists, StoreMismatchError, type Store } from './store/store.js';
@@ -26,6 +27,7 @@ commands:
            optional --file <path the new code goes in> and --k <1-10>
   summaries pending   list units without a summary: [--limit <n>] [--path <prefix>]
   summaries apply     store written summaries: --input <file>
+  ledger   list recorded reuse decisions
   daemon   keep the index open for hooks and the MCP server; daemon stop ends it
   mcp      run the MCP server on stdio`;
 
@@ -151,6 +153,10 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       }
       out(USAGE);
       return 2;
+    }
+    case 'ledger': {
+      out(json(createLedger(loadConfig(root).indexDir).entries()));
+      return 0;
     }
     case 'daemon': {
       if (action === 'stop') {

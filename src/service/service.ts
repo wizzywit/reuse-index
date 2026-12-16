@@ -4,6 +4,7 @@ import { createEmbedder, type Embedder } from '../embed/embedder.js';
 import { checkEdit, SILENT, type CheckResult } from '../hooks/check.js';
 import { editOf } from '../hooks/declarations.js';
 import { buildIndex, isIndexed, META_LAST_REPORT, staleFiles, type BuildReport } from '../index/build.js';
+import { AcknowledgeError, createLedger, type Acknowledgement } from '../ledger/ledger.js';
 import { createSearcher, type Searcher } from '../search/search.js';
 import { openIndex } from '../store/open-index.js';
 import { storeExists, type StoreStats } from '../store/store.js';
@@ -23,6 +24,8 @@ export interface Service {
   reindexFile(file: string): Promise<void>;
   /** Checks a Write or Edit before it happens; takes the PreToolUse hook's input. */
   check(hookInput: unknown): Promise<CheckResult>;
+  /** Records a decision about a candidate, which lets a blocked edit through. Throws AcknowledgeError. */
+  acknowledge(decision: Acknowledgement): void;
   dispose(): void;
 }
 
@@ -43,6 +46,7 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
   let current: Promise<OpenSearcher> | undefined;
   let builds: Promise<unknown> = Promise.resolve();
   const shown = new Set<string>();
+  const ledger = createLedger(config.indexDir);
 
   const getEmbedder = (): Promise<Embedder> => {
     embedder ??= createEmbedder(config).catch((err: unknown) => {
@@ -87,6 +91,15 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
     }
   };
 
+  const symbol = (id: string): Unit | undefined => {
+    const store = openIndex(config);
+    try {
+      return store.get(id);
+    } finally {
+      store.close();
+    }
+  };
+
   const reindex = (paths?: readonly string[]): Promise<BuildReport> => {
     // One at a time: two builds of the same file would embed it twice.
     const build = builds.then(async () => {
@@ -101,14 +114,7 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
   return {
     find: (query) => withSearcher((s) => s.findReusable(query)),
 
-    symbol(id) {
-      const store = openIndex(config);
-      try {
-        return store.get(id);
-      } finally {
-        store.close();
-      }
-    },
+    symbol,
 
     status() {
       if (!storeExists(config.indexDir)) return { indexed: false, hint: 'run reuse-index build' };
@@ -141,8 +147,10 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
 
       const result = await checkEdit(edit, config, {
         find: (query, embedText) => withSearcher((s) => s.findReusable(query, { embedText })),
-        isAcknowledged: () => false,
-        onBlock: () => undefined,
+        isAcknowledged: (candidate) => ledger.isAcknowledged(session, candidate),
+        onBlock: (candidates) => {
+          ledger.blocked(session, candidates);
+        },
       });
       if (result.decision !== 'inject') return result;
       // Retrying or extending an edit would repeat the same advice.
@@ -150,6 +158,11 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
       if (shown.has(key)) return SILENT;
       shown.add(key);
       return result;
+    },
+
+    acknowledge(decision) {
+      if (!symbol(decision.candidate)) throw new AcknowledgeError(`no unit with id ${decision.candidate}`);
+      ledger.add(decision);
     },
 
     dispose: retire,

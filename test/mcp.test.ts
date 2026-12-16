@@ -39,10 +39,10 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
 }
 
 describe('mcp server', () => {
-  it('lists exactly the four tools', async () => {
+  it('lists exactly the five tools', async () => {
     const client = await connect(true);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['find_reusable', 'get_symbol', 'index_status', 'reindex']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['acknowledge', 'find_reusable', 'get_symbol', 'index_status', 'reindex']);
   });
 
   it('find_reusable validates input', async () => {
@@ -86,6 +86,16 @@ describe('mcp server', () => {
     expect(stats).toHaveProperty('lastReport.unitsWritten');
     const found = await call(client, 'find_reusable', { intent: 'humanize duration milliseconds' });
     expect(found.isError).toBe(false);
+  });
+
+  it('acknowledge records a decision and explains what is wrong with one', async () => {
+    const client = await connect(true);
+    const candidate = 'packages/utils/src/time.ts#humanizeMs';
+    const done = await call(client, 'acknowledge', { candidate, verdict: 'new', reason: 'Needs seconds, which it drops.' });
+    expect(done.isError).toBe(false);
+    const thin = await call(client, 'acknowledge', { candidate, verdict: 'new', reason: 'ok' });
+    expect(thin.isError).toBe(true);
+    expect(thin.text).toMatch(/reason/);
   });
 
   it('read-only tools report a dims change instead of wiping the index', async () => {

@@ -12,7 +12,8 @@ export type Message =
   | { op: 'reindex'; paths?: readonly string[] }
   /** Reindexes one file in the background. */
   | { op: 'changed'; file: string }
-  | { op: 'check'; input: unknown };
+  | { op: 'check'; input: unknown }
+  | { op: 'acknowledge'; decision: unknown };
 
 export type Reply = { ok: true; result: unknown } | { ok: false; error: { name: string; message: string } };
 

@@ -190,6 +190,22 @@ describe('hook script', () => {
     expect(out.permissionDecision).toBeUndefined();
   });
 
+  it('denies a blocked write with the reason, and allows it once acknowledged', async () => {
+    const { root } = sampleRepo();
+    writeFileSync(
+      path.join(root, 'reuse-index.config.json'),
+      JSON.stringify({ model: 'hash', dims: 64, floorScore: 0.3, gateScore: 0.4, hooks: { mode: 'gate' } }),
+    );
+    await start(root);
+    const service = remoteService(root);
+    await service.reindex();
+    const { hookSpecificOutput: out } = output.parse(JSON.parse(await hook('pre-tool-use', writeInput(root))));
+    expect(out.permissionDecision).toBe('deny');
+    expect(out.permissionDecisionReason).toContain('humanizeMs');
+    await service.acknowledge({ candidate: 'packages/utils/src/time.ts#humanizeMs', verdict: 'new', reason: 'Needs seconds, which it drops.' });
+    expect(await hook('pre-tool-use', writeInput(root))).not.toContain('deny');
+  });
+
   it('lets the edit through when there is no daemon or the input is broken', async () => {
     const { root } = sampleRepo();
     expect(await hook('pre-tool-use', writeInput(root))).toBe('');

@@ -32,4 +32,6 @@ Search finds names you guess. The reuse index finds code by what it does, so ask
 
 A hook may show existing code for something you are adding. Compare it with your draft before you go on. If you keep your own version, say why.
 
+An edit can also be blocked as a very likely duplicate. Compare first. If the existing unit really does not fit, call `acknowledge(candidate, verdict, reason)` with the concrete difference, then retry the edit. Do not rename or split your code to get around the block.
+
 If the tools report that there is no index, call `reindex` once, then ask again. If they are not available at all, search the repo as usual.

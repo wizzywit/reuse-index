@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { loadConfig, type Config } from '../config.js';
 import type { Embedder } from '../embed/embedder.js';
+import { VERDICTS } from '../ledger/ledger.js';
 import { createService, type Service } from '../service/service.js';
 import { VERSION } from '../version.js';
 import { isPrivate, request } from './client.js';
@@ -40,6 +41,10 @@ const messageSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('reindex'), paths: z.array(z.string()).optional() }),
   z.object({ op: z.literal('changed'), file: z.string() }),
   z.object({ op: z.literal('check'), input: z.unknown() }),
+  z.object({
+    op: z.literal('acknowledge'),
+    decision: z.object({ candidate: z.string(), verdict: z.enum(VERDICTS), reason: z.string() }),
+  }),
 ]);
 
 /** Drops keys that are undefined, which the query type does not allow. */
@@ -149,6 +154,9 @@ export async function startDaemon(root: string, options: DaemonOptions = {}): Pr
         return service().reindex(message.paths);
       case 'check':
         return service().check(message.input);
+      case 'acknowledge':
+        service().acknowledge(message.decision);
+        return null;
       case 'changed':
         inBackground(service().reindexFile(message.file));
         return null;

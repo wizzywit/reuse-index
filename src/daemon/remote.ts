@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ConfigError } from '../config.js';
+import { AcknowledgeError } from '../ledger/ledger.js';
 import { IndexMissingError, QueryValidationError } from '../search/search.js';
 import type { Service } from '../service/service.js';
 import { VERSION } from '../version.js';
@@ -18,6 +19,7 @@ const START_TIMEOUT_MS = 10_000;
 function errorFrom({ name, message }: { name: string; message: string }): Error {
   if (name === 'IndexMissingError') return new IndexMissingError('', message);
   if (name === 'QueryValidationError') return new QueryValidationError(message);
+  if (name === 'AcknowledgeError') return new AcknowledgeError(message);
   if (name === 'ConfigError') return Object.assign(new ConfigError(''), { message });
   return new Error(message);
 }
@@ -36,6 +38,9 @@ export function remoteService(root: string): RemoteService {
     status: () => call({ op: 'status' }),
     reindex: (paths) => call({ op: 'reindex', ...(paths && { paths }) }, 0),
     check: (input) => call({ op: 'check', input }),
+    acknowledge: async (decision) => {
+      await call({ op: 'acknowledge', decision });
+    },
   };
 }
 
@@ -83,5 +88,6 @@ export function connectedService(root: string, createLocal: () => Service): Remo
     status: () => call((s) => s.status()),
     reindex: (paths) => call((s) => s.reindex(paths)),
     check: (input) => call((s) => s.check(input)),
+    acknowledge: (decision) => call((s) => s.acknowledge(decision)),
   };
 }
