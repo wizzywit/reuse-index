@@ -1,8 +1,9 @@
 # reuse-index — agent notes
 
 Local, reuse-first code index for coding agents (TS/JS/React). Milestone 1 (index + search + MCP) is
-implemented on branch `m1-index-and-search`. Spec: https://claude.ai/artifact/VBY2zQzXugJDZtZ3NX5Jm3.
-Plan: `docs/superpowers/plans/2026-12-16-m1-index-and-search.md`.
+on branch `m1-index-and-search`, milestone 2 (summaries, fragments, dependencies) on
+`m2-summaries-and-fragments`. Spec: https://claude.ai/artifact/VBY2zQzXugJDZtZ3NX5Jm3.
+Plans: `docs/superpowers/plans/`.
 
 ## Conventions
 
@@ -17,23 +18,24 @@ Plan: `docs/superpowers/plans/2026-12-16-m1-index-and-search.md`.
 
 ## Layout
 
-- `src/extract` units, type fingerprints, body hash · `src/scope` workspace packages
+- `src/extract` units, fragments, scope facts, type fingerprints, body hash
+- `src/scope` workspace packages, import resolution · `src/deps` allowlisted dependency types
+- `src/summaries` pending/apply generated summaries · `skills/` agent skills
 - `src/store` SQLite + FTS5 + sqlite-vec · `src/embed` embedders · `src/index` incremental build
 - `src/search` hybrid search + verdicts · `src/mcp` MCP server · `src/cli.ts`, `src/bin.ts` CLI
 - `eval/` recall@3 runner · `test/fixtures/sample-repo` sample monorepo
 
 ## Next steps (open)
 
-1. Verify the real model (never run so far: huggingface.co was blocked in the build environment):
-   `REUSE_INDEX_E2E=1 npx vitest run test/embedder.test.ts` and
-   `npx tsx eval/run-recall.ts test/fixtures/sample-repo eval/queries.sample.json`.
-   Record the numbers in README's eval table. If recall@3 < 0.75, report before tuning anything.
-2. Publish: `gh repo create reuse-index --private --source . --push`, push the branch, open a PR
-   from `m1-index-and-search` to `main` listing the deferred minors below.
-3. Deferred minors from the M1 review:
-   - code-snippet queries build a fresh ts-morph Project per call (~200 ms); M3 hook budget is 150 ms
-   - keyword scores are normalized by the top hit even when it is deprecated or filtered out
-   - workspace scan ignores `config.exclude`, so fixture package.json files count as packages
-   - root-package importPath (e.g. `src/a`) is not a valid specifier; barrel/exports resolution is M2
-   - invalid `reuse-index.config.json` prints a stack trace instead of a one-line error
-4. Then plan Milestone 2 (generated summaries, fragments, allowlisted dependency .d.ts) from the spec.
+1. Report, do not tune: the 0.6 floor drops correct hits (recall@3 0.88, above floor 0.58 on this repo's
+   own source, see README). The spec tunes thresholds on half the tasks of a real repo and reports on the
+   other half.
+2. Milestone 3 (skill, SessionStart and PreToolUse hooks in inject-only mode, daemon) is gated on that eval.
+   Open question in the spec: which repo seeds it, a private production codebase (needs approval) or an
+   open-source React app.
+3. Known limits of milestone 2:
+   - functions nested in another function are reachable only as fragments of it
+   - a body without blank lines is one statement group, so it yields no fragment
+   - a fragment can cover almost all of its parent (one big `switch`), which costs a second summary
+   - import resolution follows relative re-exports only, not one workspace package re-exporting another
+   - fingerprints of types with many members are long (up to ~16k characters for ts-morph's own types)
