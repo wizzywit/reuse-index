@@ -60,9 +60,30 @@ const fileSchema = z
   .partial()
   .strict();
 
+/** An unreadable or invalid config file, described in one line. */
+export class ConfigError extends Error {
+  constructor(reason: string) {
+    super(`${CONFIG_FILE}: ${reason}`);
+    this.name = 'ConfigError';
+  }
+}
+
+function readOverrides(file: string): z.infer<typeof fileSchema> {
+  let json: unknown;
+  try {
+    json = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new ConfigError(err instanceof SyntaxError ? `invalid JSON: ${err.message.replace(/\s+/g, ' ')}` : String(err));
+  }
+  const parsed = fileSchema.safeParse(json);
+  if (parsed.success) return parsed.data;
+  const issues = parsed.error.issues.map((i) => (i.path.length > 0 ? `${i.path.join('.')}: ${i.message}` : i.message));
+  throw new ConfigError(issues.join('; '));
+}
+
 export function loadConfig(root: string): Config {
   const file = path.join(root, CONFIG_FILE);
-  const overrides = existsSync(file) ? fileSchema.parse(JSON.parse(readFileSync(file, 'utf8'))) : {};
+  const overrides = existsSync(file) ? readOverrides(file) : {};
   return {
     root,
     indexDir: path.resolve(root, overrides.indexDir ?? '.reuse-index'),

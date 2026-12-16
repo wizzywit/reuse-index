@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '../src/config.js';
+import { ConfigError, loadConfig } from '../src/config.js';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'reuse-config-'));
 
@@ -29,5 +29,24 @@ describe('loadConfig', () => {
     expect(c.dims).toBe(128);
     expect(c.floorScore).toBe(0.5);
     expect(c.gateScore).toBe(0.85);
+  });
+
+  it.each([
+    ['not json', '{ "dims": ', /^reuse-index\.config\.json: .*JSON/],
+    ['a wrong type', '{ "dims": "big" }', /^reuse-index\.config\.json: dims: /],
+    ['an unknown key', '{ "dimz": 1 }', /^reuse-index\.config\.json: .*dimz/],
+  ])('reports %s as a one-line ConfigError', (_label, text, message) => {
+    const root = tmp();
+    writeFileSync(path.join(root, 'reuse-index.config.json'), text);
+    let error: unknown;
+    try {
+      loadConfig(root);
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(ConfigError);
+    const text1 = error instanceof Error ? error.message : '';
+    expect(text1).toMatch(message);
+    expect(text1).not.toContain('\n');
   });
 });

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { loadConfig } from './config.js';
+import { ConfigError, loadConfig } from './config.js';
 import { buildIndex, META_LAST_REPORT } from './index/build.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createServer } from './mcp/server.js';
@@ -23,6 +23,16 @@ commands:
 const json = (value: unknown): string => JSON.stringify(value, null, 2);
 
 export async function runCli(argv: readonly string[], out: Writer): Promise<number> {
+  try {
+    return await run(argv, out);
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    out(err.message);
+    return 1;
+  }
+}
+
+async function run(argv: readonly string[], out: Writer): Promise<number> {
   const { positionals, values } = parseArgs({
     args: [...argv],
     allowPositionals: true,
