@@ -203,4 +203,4 @@ The code is strict TypeScript. ESLint bans `any`, and external data is validated
 
 ## License
 
-MIT
+[MIT](LICENSE)
