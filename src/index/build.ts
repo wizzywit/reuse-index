@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import fg from 'fast-glob';
 import { Project, ts, type SourceFile } from 'ts-morph';
@@ -9,7 +9,7 @@ import { dependencyUnits, findDependency } from '../deps/dependencies.js';
 import { createEmbedder, documentText, type Embedder } from '../embed/embedder.js';
 import { extractUnits } from '../extract/units.js';
 import { loadWorkspace, type Workspace } from '../scope/workspace.js';
-import { openStore } from '../store/store.js';
+import { openStore, type Store } from '../store/store.js';
 import type { Unit } from '../types.js';
 
 export interface BuildError {
@@ -73,6 +73,27 @@ function scan(config: Config, paths: readonly string[] | undefined): string[] {
   return fg.sync(config.include, { cwd: config.root, ignore: config.exclude, dot: false }).sort();
 }
 
+/** True when the file is one the index covers. */
+export function isIndexed(config: Config, file: string): boolean {
+  const matches = (patterns: readonly string[]): boolean => patterns.some((p) => path.matchesGlob(file, p));
+  return matches(config.include) && !matches(config.exclude);
+}
+
+/** How many files were added, changed or deleted since the index was built. */
+export function staleFiles(config: Config, store: Store): number {
+  const known = store.fileHashes();
+  const scanned = scan(config, undefined);
+  const changed = scanned.filter((f) => known.get(f) !== sha1(readFileSync(path.join(config.root, f), 'utf8'))).length;
+  const present = new Set(scanned);
+  return changed + [...known.keys()].filter((f) => !f.startsWith(DEPENDENCY) && !present.has(f)).length;
+}
+
+/** The index holds nothing worth committing, so its folder ignores itself. */
+function ignoreIndexDir(indexDir: string): void {
+  const file = path.join(indexDir, '.gitignore');
+  if (!existsSync(file)) writeFileSync(file, '*\n');
+}
+
 interface ParsedFile {
   file: string;
   hash: string;
@@ -105,6 +126,7 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
   const embedder = options.embedder ?? (await createEmbedder(config));
   const store = openStore(config.indexDir, config.dims, { buildKey: buildKeyOf(config) });
   try {
+    ignoreIndexDir(config.indexDir);
     const workspace = loadWorkspace(config.root, config.exclude);
     const known = store.fileHashes();
     const fileErrors = new Map(

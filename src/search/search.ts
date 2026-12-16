@@ -19,7 +19,8 @@ export class QueryValidationError extends Error {
 }
 
 export interface Searcher {
-  findReusable(query: Query): Promise<Candidate[]>;
+  /** `embedText` is embedded and matched by keyword instead of the query's own text. */
+  findReusable(query: Query, options?: { embedText?: string }): Promise<Candidate[]>;
   close(): void;
 }
 
@@ -119,8 +120,9 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
   };
 
   return {
-    async findReusable(query) {
-      const { text, k } = validate(query);
+    async findReusable(query, options = {}) {
+      const { text: ownText, k } = validate(query);
+      const text = options.embedText ?? ownText;
       const file = queryFile(config.root, query.file);
       const limit = k > 0 ? k : config.maxCandidates;
       const queryFp = query.code ? fingerprintOfCode(query.code) : null;
