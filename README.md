@@ -142,6 +142,7 @@ reuse-index <command> [--root <dir>]
 | `summaries pending` | List units without a summary |
 | `summaries apply` | Store written summaries |
 | `extract <fragment id>` | Move part of a larger unit into its own function |
+| `acknowledge <candidate id>` | Record a reuse decision, with `--verdict` and `--reason` |
 | `ledger` | List recorded reuse decisions |
 | `daemon` | Keep the index open for the hooks and the MCP server; `daemon stop` ends it |
 | `mcp` | Run the MCP server on stdio |
@@ -269,29 +270,37 @@ The recall eval asks for known units without using their names, and counts how o
 in the top 3:
 
 ```sh
-npx tsx eval/run-recall.ts <repoRoot> eval/queries.sample.json
+npx tsx eval/run-recall.ts <repoRoot> eval/queries.bulletproof-react.json
 ```
 
-Results with Qwen3-Embedding-0.6B (q8, 256 dims):
+Results with Qwen3-Embedding-0.6B (q8, 256 dims). "Above floor" counts only results that also reach the
+default `floorScore` of 0.6, which is what an agent gets to see:
 
-| Code | Index | Recall@3 | Recall@3 above floor |
+| Code | Generated summaries | Recall@3 | Recall@3 above floor |
 | --- | --- | --- | --- |
-| This repository at `41a5320`, 26 queries | Milestone 1 | 0.58 | 0.27 |
-| This repository at `41a5320`, 26 queries | Current, without generated summaries | 0.73 | 0.35 |
-| This repository at `41a5320`, 26 queries | Current, with generated summaries | 0.85 | 0.69 |
-| Sample fixture, 8 queries | Current, without generated summaries | 1.0 | 0.88 |
+| [bulletproof-react](https://github.com/alan2207/bulletproof-react) React app at `9506629`, 36 queries | No | 0.53 | 0.19 |
+| | Yes | 0.89 | 0.78 |
+| This repository at `41a5320`, 26 queries | No | 0.73 | 0.35 |
+| | Yes | 0.85 | 0.69 |
+| Sample fixture, 8 queries | No | 1.0 | 0.88 |
 
-The queries for this repository ([`eval/queries.self.json`](eval/queries.self.json)) were written before the
-summaries, and the agent that wrote the summaries did not see them.
+The React app set also has 10 control queries for things the app does not have. With summaries, 3 of them
+still get a suggestion above the floor; without, none do.
 
-"Above floor" counts only hits that also reach the default `floorScore` of 0.6. The gap shows that the floor
-drops correct results. It is not tuned yet: both code bases are small, and an eval on a production repository
-is planned for that.
+Queries and summaries were written by separate agents that did not see each other's work (for this repository,
+the queries were written before the summaries). The query files are in [`eval/`](eval).
+
+Only 1 of the 36 React app queries finds its target with a score of 0.85 or more. At the default `gateScore`,
+the gate therefore blocks only near copies. Both thresholds are still first guesses.
 
 ### Hook latency
 
 Measured on an M1 Pro with the real model, including the start of Node: about 110 ms for an edit that adds a
-function and 40 ms for one that does not. The first check after the daemon starts takes about 450 ms.
+function and 40 ms for one that does not. The first check after the daemon starts takes about 450 ms. In an
+index of 15,000 units, the search itself takes about 25 ms on top of the embedding.
+
+While a large repository is indexed for the first time, a check can take up to a second and then lets the edit
+through.
 
 ### Effect on agents
 

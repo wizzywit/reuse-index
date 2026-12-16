@@ -32,6 +32,8 @@ Plans: `docs/superpowers/plans/`.
 
 1. Agent eval (spec, "Eval plan"): about 360 Claude sessions, so it needs the owner's go-ahead. Until it has
    run, `hooks.mode` stays `advise` and the thresholds stay as they are: report, do not tune.
+   Recall on a real React app is 0.89 with summaries (target 0.80), 0.78 above the floor; only 1 of 36 hits
+   reaches the 0.85 gate.
 2. npm release: `npm publish` is the owner's step. `.claude-plugin/marketplace.json` points at the npm
    package, because the GitHub repo has no `dist/`.
 3. Known limits:

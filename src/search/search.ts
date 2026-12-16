@@ -29,6 +29,8 @@ export interface Searcher {
 const POOL = 20;
 /** Fingerprint matches below this do not enter the pool on their own. */
 const FINGERPRINT_POOL_MIN = 0.5;
+/** A common shape such as `(string) -> string` fits hundreds of units, and each one in the pool costs time. */
+const MAX_SHAPED = 100;
 /** Most hits one path looks through; sqlite-vec accepts no more than 4096. */
 const MAX_HITS = 4096;
 const MAX_K = 10;
@@ -171,7 +173,11 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
 
       const keyword = new Map(widen((n) => store.keywordSearch(text, n)).map((h) => [h.id, h.score]));
       const near = widen((n) => store.vectorSearch(qv, n)).map((h) => h.id);
-      const shaped = [...fpScores].filter(([, s]) => s >= FINGERPRINT_POOL_MIN).map(([id]) => id);
+      const shaped = [...fpScores]
+        .filter(([, s]) => s >= FINGERPRINT_POOL_MIN)
+        .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+        .slice(0, MAX_SHAPED)
+        .map(([id]) => id);
       const pool = [...new Set([...near, ...keyword.keys(), ...shaped])].flatMap((id) => check(id) ?? []);
       const semantic = store.similarities(qv, pool.map((e) => e.unit.id));
       // Relative to the best hit that can be returned, so a filtered unit does not lower the others.
