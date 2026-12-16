@@ -27,4 +27,23 @@ describe('cli', () => {
     expect(await runCli(['nope'], c.out)).toBe(2);
     expect(c.text()).toMatch(/usage/i);
   });
+
+  it('query prints candidates as JSON', async () => {
+    const { root } = sampleRepo();
+    await runCli(['build', '--root', root], () => undefined);
+    const q = capture();
+    const code = await runCli(['query', '--root', root, '--intent', 'humanize duration milliseconds', '--k', '2'], q.out);
+    expect(code).toBe(0);
+    const result: unknown = JSON.parse(q.text());
+    expect(Array.isArray(result)).toBe(true);
+    expect(result).toHaveProperty([0, 'name'], 'humanizeMs');
+  });
+
+  it('query without intent or code exits 2 with the validation message', async () => {
+    const { root } = sampleRepo();
+    await runCli(['build', '--root', root], () => undefined);
+    const q = capture();
+    expect(await runCli(['query', '--root', root], q.out)).toBe(2);
+    expect(q.text()).toMatch(/intent or code/);
+  });
 });

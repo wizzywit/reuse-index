@@ -34,6 +34,10 @@ export interface Store {
   setFileHash(file: string, hash: string): void;
   get(id: string): Unit | undefined;
   unitsOfFile(file: string): Unit[];
+  /** Type fingerprints of every non-deprecated unit that has one. */
+  fingerprints(): { id: string; typeFingerprint: string }[];
+  /** Cosine similarity between the query and each stored id; unknown ids are absent. */
+  similarities(query: Float32Array, ids: readonly string[]): Map<string, number>;
   vectorSearch(query: Float32Array, limit: number): VectorHit[];
   keywordSearch(text: string, limit: number): KeywordHit[];
   stats(): StoreStats;
@@ -63,11 +67,11 @@ const unitSchema = z.object({
   bodyHash: z.string(),
 }) satisfies z.ZodType<Unit>;
 
-/** Every token quoted and OR-ed, so user text can never be read as FTS5 syntax. */
+/** Every token quoted, prefix-matched and OR-ed, so user text can never be read as FTS5 syntax. */
 function ftsQuery(text: string): string | null {
   const words = tokens(text);
   if (words.length === 0) return null;
-  return [...new Set(words)].map((t) => `"${t}"`).join(' OR ');
+  return [...new Set(words)].map((t) => `"${t}"*`).join(' OR ');
 }
 
 function toBlob(v: Float32Array): Buffer {
@@ -147,6 +151,10 @@ export function openStore(indexDir: string, dims: number): Store {
     fts: db.prepare<[string, number], { id: string; rank: number }>(
       'select id, bm25(units_fts) as rank from units_fts where units_fts match ? order by rank limit ?',
     ),
+    allJson: db.prepare<[], { json: string }>('select json from units'),
+    distanceTo: db.prepare<[Buffer, string], { distance: number }>(
+      'select vec_distance_cosine(embedding, ?) as distance from units_vec where id = ?',
+    ),
     countUnits: db.prepare<[], { n: number }>('select count(*) n from units'),
     countFiles: db.prepare<[], { n: number }>('select count(*) n from files'),
     getMeta: db.prepare<[string], { value: string }>('select value from meta where key = ?'),
@@ -191,6 +199,23 @@ export function openStore(indexDir: string, dims: number): Store {
     },
     unitsOfFile(file) {
       return q.jsonOfFile.all(file).map((r) => parseUnit(r.json));
+    },
+    fingerprints() {
+      return q.allJson
+        .all()
+        .map((r) => parseUnit(r.json))
+        .filter((u) => !u.deprecated && u.typeFingerprint !== '')
+        .map((u) => ({ id: u.id, typeFingerprint: u.typeFingerprint }));
+    },
+    similarities(query, ids) {
+      if (query.length !== dims) throw new Error(`query has ${query.length} dims, store expects ${dims}`);
+      const blob = toBlob(query);
+      const result = new Map<string, number>();
+      for (const id of ids) {
+        const row = q.distanceTo.get(blob, id);
+        if (row) result.set(id, 1 - row.distance);
+      }
+      return result;
     },
     vectorSearch(query, limit) {
       if (query.length !== dims) throw new Error(`query has ${query.length} dims, store expects ${dims}`);

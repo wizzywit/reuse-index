@@ -110,4 +110,26 @@ describe('store', () => {
       bigger.upsert(a, new Float32Array(8).fill(0.5));
     }).not.toThrow();
   });
+
+  it('lists fingerprints of non-deprecated units', () => {
+    const { store } = fresh();
+    store.upsert({ ...a, typeFingerprint: '(number) -> string' }, vec(1, 0, 0, 0));
+    store.upsert(c, vec(0, 0, 1, 0));
+    expect(store.fingerprints()).toEqual([{ id: a.id, typeFingerprint: '(number) -> string' }]);
+  });
+
+  it('computes similarity for given ids', () => {
+    const { store } = fresh();
+    seed(store);
+    const sims = store.similarities(vec(1, 0, 0, 0), [a.id, b.id, 'missing']);
+    expect(sims.get(a.id)).toBeCloseTo(1, 5);
+    expect(sims.get(b.id)).toBeCloseTo(0, 5);
+    expect(sims.has('missing')).toBe(false);
+  });
+
+  it('matches word prefixes in keyword search', () => {
+    const { store } = fresh();
+    seed(store);
+    expect(store.keywordSearch('slug', 5).map((h) => h.id)).toContain(b.id);
+  });
 });
