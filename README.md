@@ -28,9 +28,9 @@ do this?**
 
 ## Set up your project
 
-You need Node.js 22 or newer and an existing TypeScript or JavaScript project. It is tested on macOS with Apple
-silicon. Its native parts also ship for Linux and Windows, but nobody has tried it there yet. Intel Macs do not
-work, because the model runtime has no build for them.
+You need Node.js 22 or newer and an existing TypeScript or JavaScript project. It is used on macOS with Apple
+silicon. The automated tests also pass on Linux and Windows, but nobody has tried it with an agent or the real model
+there yet. Intel Macs do not work, because the model runtime has no build for them.
 
 In the root folder of your project:
 
@@ -430,13 +430,14 @@ tag. The plugin marketplace in this repository points to the npm package, so it 
 #### Connect npm once
 
 The workflow uses npm's [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored on
-GitHub. The package has to exist first:
+GitHub. The owner of the package sets it up in the package settings on npmjs.com, under "Trusted publisher":
 
-1. Publish the first version by hand: `npm login`, `npm run package`, then `npm publish ./package`. The root folder
-   is private and cannot be published.
-2. On npmjs.com, open the settings of the package and add a trusted publisher for GitHub Actions: user `wizzywit`,
-   repository `reuse-index`, workflow `release.yml`, no environment. Allow `npm publish`.
-3. Release a new version within 2 days. npm drops a connection that has not published by then.
+1. Choose GitHub Actions and enter the user `wizzywit`, the repository `reuse-index`, and the workflow `release.yml`.
+   Leave the environment empty, and allow `npm publish`.
+2. Release a new version within 2 days. npm drops a connection that has not published by then.
+
+To publish by hand instead, run `npm login`, `npm run package`, and `npm publish ./package`. The root folder is
+private and cannot be published.
 
 ## Roadmap
 
