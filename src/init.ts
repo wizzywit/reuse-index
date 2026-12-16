@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
@@ -24,7 +24,8 @@ export class InitError extends Error {
   }
 }
 
-const HOOK_SCRIPT = /reuse-index[^"]*[\\/]dist[\\/]hook\.js/;
+/** Our hook commands, wherever the package is or was installed. */
+const HOOK_COMMAND = /[\\/]dist[\\/]hook\.js"? (?:session-start|pre-tool-use|post-tool-use)$/;
 const START = 'reuse-index:start';
 const END = 'reuse-index:end';
 
@@ -45,20 +46,43 @@ const mcpSchema = z.looseObject({ mcpServers: z.record(z.string(), z.unknown()).
 function readJson<T>(root: string, rel: string, schema: z.ZodType<T>): T {
   const file = path.join(root, rel);
   try {
-    return schema.parse(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {});
+    const value: unknown = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+    schema.parse(value);
+    // Not the parsed copy, which has its keys in another order.
+    return value as T;
   } catch {
     throw new InitError(`${rel} is not a file this command can edit safely; nothing was changed`);
   }
 }
 
-/** Text with the marked block replaced, or added at the end. */
-function withBlock(text: string, body: string, open: string, close: string): string {
+/** Text with the marked block replaced, or added where `insert` puts it. */
+function withBlock(rel: string, text: string, body: string, [open, close]: [string, string], insert: (block: string) => string): string {
   const block = `${open}\n${body}\n${close}\n`;
   const start = text.indexOf(open);
+  if (start < 0) return insert(block);
   const end = text.indexOf(close, start);
-  if (start >= 0 && end >= 0) return text.slice(0, start) + block + text.slice(end + close.length).replace(/^\n/, '');
+  const next = text.indexOf(open, start + open.length);
+  if (end < 0 || (next >= 0 && next < end)) {
+    throw new InitError(`${rel} has "${open}" without "${close}", so it is unclear where that section ends; restore the line or remove the section`);
+  }
+  return text.slice(0, start) + block + text.slice(end + close.length).replace(/^\n/, '');
+}
+
+function atEnd(text: string, block: string): string {
   const gap = text === '' ? '' : text.endsWith('\n') ? '\n' : '\n\n';
   return text + gap + block;
+}
+
+/** The repo's own hooks folder, or undefined when git uses one outside it. */
+function ownHooksDir(root: string): string | undefined {
+  const git = (...args: string[]): string => execFileSync('git', ['rev-parse', ...args], { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim();
+  try {
+    const hooks = path.resolve(root, git('--git-path', 'hooks'));
+    const common = path.resolve(root, git('--git-common-dir'));
+    return path.relative(common, hooks) === 'hooks' ? hooks : undefined;
+  } catch {
+    throw new InitError('git hooks need a git repository; the rest of the setup is done');
+  }
 }
 
 /** Sets a repo up for Claude Code and other agents. Keeps what is there, and can be run again at any time. */
@@ -90,9 +114,17 @@ export function initRepo(root: string, options: InitOptions): InitReport {
     PreToolUse: { matcher: 'Write|Edit', hooks: [command('pre-tool-use', 5)] },
     PostToolUse: { matcher: 'Write|Edit', hooks: [command('post-tool-use', 10, { async: true })] },
   };
+  const placed = new Set<string>();
   for (const [event, entry] of Object.entries(ours)) {
-    const others = (hooks[event] ?? []).filter((e) => !e.hooks.some((h) => HOOK_SCRIPT.test(h.command ?? '')));
-    hooks[event] = [...others, entry];
+    const isOurs = (h: { command?: string | undefined }): boolean => HOOK_COMMAND.test(h.command ?? '');
+    // Replaced in place, so hooks the user added to the same group stay.
+    const groups = (hooks[event] ?? []).map((group) => {
+      const at = group.hooks.findIndex(isOurs);
+      if (at < 0) return group;
+      const rest = group.hooks.filter((h) => !isOurs(h));
+      return { ...group, hooks: placed.has(event) ? rest : (placed.add(event), [...rest.slice(0, at), ...entry.hooks, ...rest.slice(at)]) };
+    });
+    hooks[event] = [...groups.filter((g) => g.hooks.length > 0), ...(placed.has(event) ? [] : [entry])];
   }
   const merged = { ...settings, hooks };
   if (JSON.stringify(merged) !== JSON.stringify(settings)) files.set(settingsFile, `${JSON.stringify(merged, null, 2)}\n`);
@@ -108,7 +140,8 @@ export function initRepo(root: string, options: InitOptions): InitReport {
   }
   next.push('Build the index: it also happens by itself when the next Claude Code session starts.');
 
-  files.set('AGENTS.md', withBlock(current('AGENTS.md'), AGENTS, `<!-- ${START} -->`, `<!-- ${END} -->`));
+  const agents = current('AGENTS.md');
+  files.set('AGENTS.md', withBlock('AGENTS.md', agents, AGENTS, [`<!-- ${START} -->`, `<!-- ${END} -->`], (b) => atEnd(agents, b)));
 
   const ignored = current('.gitignore');
   if (!ignored.split(/\r?\n/).some((line) => /^\/?\.reuse-index\/?$/.test(line.trim()))) {
@@ -133,18 +166,23 @@ export function initRepo(root: string, options: InitOptions): InitReport {
   }
 
   if (options.gitHooks) {
-    let dir: string;
-    try {
-      dir = execFileSync('git', ['rev-parse', '--git-path', 'hooks'], { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim();
-    } catch {
-      throw new InitError('git hooks need a git repository; the rest of the setup is done');
-    }
+    const command = `printf '{}' | node "${options.packageDir}/dist/hook.js" refresh || true`;
+    const dir = ownHooksDir(root);
     for (const name of ['post-checkout', 'post-merge']) {
-      const rel = path.relative(root, path.resolve(root, dir, name));
-      const text = current(rel) || '#!/bin/sh\n';
-      const body = `printf '{}' | node "${options.packageDir}/dist/hook.js" refresh || true`;
-      write(rel, withBlock(text, body, `# ${START}`, `# ${END}`));
-      chmodSync(path.join(root, rel), 0o755);
+      const file = dir && path.join(dir, name);
+      const text = file && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+      const shebang = text === undefined ? '#!/bin/sh\n' : /^#![^\n]*\b(?:ba|z|da)?sh\b[^\n]*\n/.exec(text)?.[0];
+      if (file === undefined || shebang === undefined) {
+        next.push(`Add this to your ${name} git hook, which this command does not edit: ${command}`);
+        continue;
+      }
+      // At the top, because the hook may exit before its end.
+      const before = text ?? shebang;
+      const after = withBlock(name, before, command, [`# ${START}`, `# ${END}`], (b) => shebang + b + before.slice(shebang.length));
+      if (after === text) continue;
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, after, text === undefined ? { mode: 0o755 } : {});
+      changed.push(path.relative(root, file));
     }
   }
   return { changed, next };

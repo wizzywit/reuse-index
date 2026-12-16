@@ -92,6 +92,13 @@ describe('extractFragment', () => {
     expect(text()).toBe(source);
   });
 
+  it('changes nothing but the extracted code', async () => {
+    const { config, text } = await repo(`${SOURCE}\n// newFunction stays\nexport const KIND = 'newFunction';\n`);
+    expect(extractFragment(config, ID, { name: 'uniqueRows', apply: true }).applied).toBe(true);
+    expect(text()).toContain("// newFunction stays\nexport const KIND = 'newFunction';");
+    expect(text()).toContain('function uniqueRows(');
+  });
+
   it('refuses when the file changed since indexing', async () => {
     const { config, file } = await repo();
     writeFileSync(file, `// new line\n${SOURCE}`);

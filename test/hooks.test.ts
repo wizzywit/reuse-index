@@ -59,6 +59,11 @@ const LIMIT = 3;`,
     expect(names(before, before.replace('out.push(r)', 'out.push(r.trim())'))).toEqual([]);
   });
 
+  it('reads .ts code that would not parse as .tsx', () => {
+    const after = 'export const id = <T>(x: T): T => x;\nexport const g = <any>globalThis;\nexport function real(n: number): number { return n; }\n';
+    expect(names('', after, 'src/a.ts')).toEqual(['function id exported', 'function real exported']);
+  });
+
   it('copes with code that does not parse', () => {
     expect(() => names('', 'export function (')).not.toThrow();
   });
@@ -73,6 +78,13 @@ describe('editOf', () => {
     expect(edit?.file).toBe('packages/utils/src/strings.ts');
     expect(edit?.after).toContain('makeSlug(input');
     expect(edit?.before).toContain('slugify(input');
+  });
+
+  it('applies a multi-line Edit to a file with Windows line endings', () => {
+    const crlf = path.join(root, 'packages/utils/src/crlf.ts');
+    writeFileSync(crlf, 'export const a = 1;\r\nexport const b = 2;\r\n');
+    const edit = editOf(root, { tool_name: 'Edit', tool_input: { file_path: crlf, old_string: 'a = 1;\nexport const b', new_string: 'a = 1;\nexport const c' } });
+    expect(edit).toMatchObject({ before: 'export const a = 1;\nexport const b = 2;\n', after: 'export const a = 1;\nexport const c = 2;\n' });
   });
 
   it('replaces literally and everywhere with replace_all', () => {
@@ -188,6 +200,16 @@ describe('service status', () => {
     writeFileSync(path.join(root, 'packages/utils/src/strings.ts'), 'export const a = () => 1;\n');
     writeFileSync(path.join(root, 'packages/utils/src/extra.ts'), 'export const b = () => 1;\n');
     expect(s.status()).toMatchObject({ staleFiles: 2 });
+    s.dispose();
+  });
+
+  it('does not index files outside the repo', async () => {
+    const { config } = sampleRepo();
+    const other = sampleRepo();
+    const s = createService(config);
+    await s.reindex();
+    const outside = path.join(other.root, 'packages/utils/src/time.ts');
+    expect((await s.reindex([path.relative(config.root, outside), outside])).filesScanned).toBe(0);
     s.dispose();
   });
 

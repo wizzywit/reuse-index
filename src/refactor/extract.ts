@@ -74,7 +74,7 @@ function errorsIn(project: Project, file: SourceFile): string[] {
 }
 
 /** Moves `[pos, end)` into a function at the top level of the file, with TypeScript's own refactor. */
-function refactor(project: Project, sourceFile: SourceFile, text: string, range: ts.TextRange): string {
+function refactor(project: Project, sourceFile: SourceFile, text: string, range: ts.TextRange, name: string): string {
   const target = sourceFile.getFilePath();
   const service = project.getLanguageService().compilerObject;
   const actions = service
@@ -89,7 +89,7 @@ function refactor(project: Project, sourceFile: SourceFile, text: string, range:
   if (!changes) throw new ExtractError('TypeScript cannot extract this part, for example because it returns or breaks out halfway');
   return [...changes]
     .sort((a, b) => b.span.start - a.span.start)
-    .reduce((out, c) => out.slice(0, c.span.start) + c.newText + out.slice(c.span.start + c.span.length), text);
+    .reduce((out, c) => out.slice(0, c.span.start) + c.newText.replace(PLACEHOLDER, () => name) + out.slice(c.span.start + c.span.length), text);
 }
 
 function checkName(name: string, text: string): void {
@@ -125,8 +125,8 @@ export function extractFragment(config: Config, id: string, options: ExtractOpti
     const project = openProject(config.root, unit.file);
     const sourceFile = project.addSourceFileAtPath(target);
     const errorsBefore = new Set(errorsIn(project, sourceFile));
-    const moved = refactor(project, sourceFile, text, { pos: start, end: start + unit.code.length });
-    const named = moved.replace(PLACEHOLDER, () => options.name);
+    if (unit.code.includes('newFunction')) throw new ExtractError('the code uses the name newFunction, which TypeScript needs for the refactor; rename it first');
+    const named = refactor(project, sourceFile, text, { pos: start, end: start + unit.code.length }, options.name);
     const declaration = new RegExp(`^((?:async )?function\\*? ${options.name.replace(/\$/g, '\\$')}\\b)`, 'm');
     const result = options.export ? named.replace(declaration, 'export $1') : named;
 

@@ -1,10 +1,10 @@
-import path from 'node:path';
 import { Project, ts } from 'ts-morph';
 import type { Config, Weights } from '../config.js';
 import { createEmbedder, type Embedder } from '../embed/embedder.js';
 import { fingerprintCompat } from '../extract/fingerprint.js';
 import { reactCompat } from '../extract/react-shape.js';
 import { extractUnits, type ExtractedUnit } from '../extract/units.js';
+import { repoRelative } from '../root.js';
 import { createImportResolver, type ImportTarget } from '../scope/imports.js';
 import { loadWorkspace, type Workspace } from '../scope/workspace.js';
 import { IndexMissingError, openIndex } from '../store/open-index.js';
@@ -45,13 +45,14 @@ interface Eligible {
 let snippetProject: Project | undefined;
 
 /** The first function-like unit in a code snippet, or null. */
-function unitOfCode(code: string): ExtractedUnit | null {
+function unitOfCode(code: string, file?: string): ExtractedUnit | null {
   // Shared between calls: a new project parses the TypeScript lib files again, about 100 ms each time.
   snippetProject ??= new Project({
     useInMemoryFileSystem: true,
     compilerOptions: { strict: true, jsx: ts.JsxEmit.ReactJSX },
   });
-  const sf = snippetProject.createSourceFile('/query.tsx', code, { overwrite: true });
+  // `<T>(x: T) => x` is JSX in a .tsx file and a function in a .ts file.
+  const sf = snippetProject.createSourceFile(/\.[cm]?ts$/.test(file ?? '') ? '/query.ts' : '/query.tsx', code, { overwrite: true });
   return extractUnits(sf, '/', null).find((u) => u.typeFingerprint !== '') ?? null;
 }
 
@@ -87,10 +88,9 @@ function dependencyImport(unit: Unit): ImportTarget {
   return { importPath: unit.pkg, importName: unit.id.slice(unit.pkg.length + 1), reachable: true };
 }
 
-/** Repo-relative posix path of the query's file, which may be absolute or start with `./`. */
+/** Repo-relative path of the query's file, which may be absolute or start with `./`. */
 function queryFile(root: string, file: string | undefined): string | undefined {
-  if (file === undefined || file.trim() === '') return undefined;
-  return path.relative(root, path.resolve(root, file)).split(path.sep).join('/');
+  return file === undefined || file.trim() === '' ? undefined : repoRelative(root, file);
 }
 
 function validate(query: Query): { text: string; k: number } {
@@ -136,7 +136,7 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
       const text = options.embedText ?? ownText;
       const file = queryFile(config.root, query.file);
       const limit = k > 0 ? k : config.maxCandidates;
-      const draft = query.code ? unitOfCode(query.code) : null;
+      const draft = query.code ? unitOfCode(query.code, file) : null;
       const weights = draft === null ? weightsWithoutFingerprint(config.weights) : config.weights;
 
       const qv = await embedder.embedQuery(text);

@@ -39,6 +39,17 @@ describe('ledger', () => {
     expect(ledger.isAcknowledged('s1', 'a')).toBe(false);
   });
 
+  it('sees decisions another process recorded', () => {
+    const { open } = fresh();
+    const [mine, other] = [open(), open()];
+    expect(mine.isAcknowledged('s1', 'a')).toBe(false);
+    other.add({ candidate: 'a', verdict: 'new', reason: REASON });
+    expect(mine.isAcknowledged('s1', 'a')).toBe(true);
+    mine.blocked('s1', ['b']);
+    mine.add({ candidate: 'b', verdict: 'new', reason: REASON });
+    expect(other.entries()).toHaveLength(2);
+  });
+
   it('survives a restart and a damaged line', () => {
     const { dir, open } = fresh();
     const first = open();
@@ -106,6 +117,28 @@ describe('gate', () => {
         expect(() => { s.acknowledge({ candidate: HUMANIZE, verdict: 'new', reason }); }).toThrow(/reason/);
       }
       return Promise.resolve();
+    });
+  });
+
+  it('can be cleared from the command line, as the block explains', async () => {
+    await gated(async (s, root) => {
+      const input = write(root, 'packages/ui/src/fmt.ts', TWIN('humanizeDuration'));
+      const { text } = await s.check(input);
+      expect(text).toContain(`--root "${root}"`);
+      const lines: string[] = [];
+      const out = (t: string): number => lines.push(t);
+      expect(await runCli(['acknowledge', HUMANIZE, '--verdict', 'nonsense', '--reason', REASON, '--root', root], out)).toBe(2);
+      expect(await runCli(['acknowledge', HUMANIZE, '--verdict', 'new', '--reason', 'ok', '--root', root], out)).toBe(1);
+      expect(await runCli(['acknowledge', HUMANIZE, '--verdict', 'new', '--reason', REASON, '--root', root], out)).toBe(0);
+      expect((await s.check(input)).decision).not.toBe('block');
+    });
+  });
+
+  it('checks every function, however many types or functions come before it', async () => {
+    await gated(async (s, root) => {
+      const types = Array.from({ length: 8 }, (_, i) => `export interface T${i} { a${i}: string }\n`).join('');
+      const others = Array.from({ length: 6 }, (_, i) => `export const z${i} = (q: symbol): symbol => q;\n`).join('');
+      expect((await s.check(write(root, 'packages/ui/src/a.ts', types + others + TWIN('humanizeDuration')))).decision).toBe('block');
     });
   });
 

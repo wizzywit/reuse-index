@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
@@ -58,7 +58,17 @@ function read(file: string): LedgerEntry[] {
 /** Decisions about candidates, kept as JSON lines next to the index so they can be reviewed later. */
 export function createLedger(indexDir: string, now: () => number = Date.now): Ledger {
   const file = path.join(indexDir, FILE);
-  const entries = read(file);
+  let entries: LedgerEntry[] = [];
+  let readSize = -1;
+  /** Entries on disk, read again when another process added some. */
+  const load = (): LedgerEntry[] => {
+    const size = existsSync(file) ? statSync(file).size : 0;
+    if (size !== readSize) {
+      entries = read(file);
+      readSize = size;
+    }
+    return entries;
+  };
   /** Latest block per candidate. */
   const pending = new Map<string, { session: string; candidates: readonly string[] }>();
 
@@ -82,15 +92,14 @@ export function createLedger(indexDir: string, now: () => number = Date.now): Le
       };
       mkdirSync(indexDir, { recursive: true });
       appendFileSync(file, `${JSON.stringify(entry)}\n`);
-      entries.push(entry);
       for (const c of entry.candidates) if (pending.get(c) === block) pending.delete(c);
     },
     isAcknowledged: (session, candidate) =>
-      entries.some(
+      load().some(
         (e) =>
           e.candidates.includes(candidate) &&
           (e.session === null ? now() - Date.parse(e.time) < PLANNED_FOR_MS : e.session === session),
       ),
-    entries: () => entries,
+    entries: load,
   };
 }

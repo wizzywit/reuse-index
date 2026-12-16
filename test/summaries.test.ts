@@ -118,6 +118,14 @@ describe('applySummaries', () => {
     expect(pendingSummaries(config).units.map((u) => u.id)).toContain(CLOCK);
   });
 
+  it('gives a hash short enough to copy, and says when it does not match', async () => {
+    const { config } = await built();
+    const { id, bodyHash } = pendingUnit(config, CLOCK);
+    expect(bodyHash).toMatch(/^[0-9a-f]{10}$/);
+    const wrong = await applySummaries(config, [{ id, bodyHash: bodyHash.slice(0, 3), summary: SUMMARY }]);
+    expect(wrong.rejected).toEqual([{ id, reason: 'bodyHash does not match: it was copied wrong, or the code changed; list pending units again' }]);
+  });
+
   it('rejects stale and unknown entries and applies the rest', async () => {
     const { config } = await built();
     const clock = pendingUnit(config, CLOCK);
@@ -129,7 +137,7 @@ describe('applySummaries', () => {
     ]);
     expect(report.applied).toBe(1);
     expect(report.rejected).toEqual([
-      { id: clock.id, reason: 'the code changed; list pending units again' },
+      { id: clock.id, reason: 'bodyHash does not match: it was copied wrong, or the code changed; list pending units again' },
       { id: 'nope#nope', reason: 'no such unit' },
     ]);
   });
@@ -161,7 +169,7 @@ describe('applySummaries', () => {
       },
     };
     const report = await applySummaries(config, [{ id, bodyHash, summary: SUMMARY }], { embedder });
-    expect(report).toEqual({ applied: 0, rejected: [{ id, reason: 'the code changed; list pending units again' }] });
+    expect(report).toEqual({ applied: 0, rejected: [{ id, reason: 'bodyHash does not match: it was copied wrong, or the code changed; list pending units again' }] });
     const store = openIndex(config);
     expect(store.get(CLOCK)).toBeUndefined();
     store.close();

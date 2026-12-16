@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { connect } from 'node:net';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { request } from '../src/daemon/client.js';
 import { socketPath } from '../src/daemon/protocol.js';
@@ -13,6 +13,18 @@ import { IndexMissingError, QueryValidationError } from '../src/search/search.js
 import { HashEmbedder } from '../src/embed/hash-embedder.js';
 import { createService } from '../src/service/service.js';
 import { sampleRepo } from './helpers/repo.js';
+
+// The socket folder is shared by every repo of a user, so the tests get one of their own.
+const realTmp = process.env.TMPDIR;
+const ownTmp = mkdtempSync('/tmp/rt-');
+beforeAll(() => {
+  process.env.TMPDIR = ownTmp;
+});
+afterAll(() => {
+  if (realTmp === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = realTmp;
+  rmSync(ownTmp, { recursive: true, force: true });
+});
 
 let running: Daemon[] = [];
 afterEach(async () => {
@@ -75,6 +87,48 @@ describe('daemon', () => {
     running.push(...started);
     expect(started).toHaveLength(1);
     expect((await request(socketPath(root), { op: 'ping' }, 1000)).ok).toBe(true);
+  });
+
+  it('leaves a daemon alone that is too busy to answer', async () => {
+    const { root } = sampleRepo();
+    const socket = socketPath(root);
+    mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
+    // Accepts connections and never replies, like a daemon in the middle of a build.
+    const busy = createServer((c) => c.resume());
+    await new Promise<void>((resolve) => {
+      busy.listen(socket, resolve);
+    });
+    try {
+      expect(await startDaemon(root)).toBeNull();
+      expect(existsSync(socket)).toBe(true);
+      const error: unknown = await request(socket, { op: 'ping' }, 50).catch((err: unknown) => err);
+      expect(error).toMatchObject({ kind: 'timeout' });
+    } finally {
+      busy.close();
+    }
+  });
+
+  it('gives up when it cannot create its lock file', async () => {
+    const { root } = sampleRepo();
+    const socket = socketPath(root);
+    mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
+    chmodSync(path.dirname(socket), 0o500);
+    try {
+      await expect(startDaemon(root)).rejects.toThrow(/EACCES/);
+    } finally {
+      chmodSync(path.dirname(socket), 0o700);
+    }
+  });
+
+  it('brings the index up to date after the config changed', async () => {
+    const { root } = sampleRepo();
+    await start(root);
+    const service = remoteService(root);
+    await service.reindex();
+    const query = { intent: 'humanize duration milliseconds' };
+    expect((await service.find(query))[0]?.name).toBe('humanizeMs');
+    writeFileSync(path.join(root, 'reuse-index.config.json'), JSON.stringify({ model: 'hash', dims: 64, floorScore: 0.3, exclude: ['packages/utils/**'] }));
+    await expect.poll(async () => (await service.find(query)).map((c) => c.name)).not.toContain('humanizeMs');
   });
 
   it('takes over the socket of a daemon that died', async () => {
@@ -204,6 +258,15 @@ describe('hook script', () => {
     expect(out.permissionDecisionReason).toContain('humanizeMs');
     await service.acknowledge({ candidate: 'packages/utils/src/time.ts#humanizeMs', verdict: 'new', reason: 'Needs seconds, which it drops.' });
     expect(await hook('pre-tool-use', writeInput(root))).not.toContain('deny');
+  });
+
+  it('checks an edit made through a link to the repo', async () => {
+    const { root } = sampleRepo();
+    await start(root);
+    await remoteService(root).reindex();
+    const link = `${root}-link`;
+    symlinkSync(root, link);
+    expect(await hook('pre-tool-use', writeInput(link))).toContain('humanizeMs');
   });
 
   it('lets the edit through when there is no daemon or the input is broken', async () => {

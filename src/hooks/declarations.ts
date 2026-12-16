@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Project, ts } from 'ts-morph';
 import { z } from 'zod';
 import { extractUnits, type ExtractedUnit } from '../extract/units.js';
+import { repoRelative } from '../root.js';
 import type { UnitKind } from '../types.js';
 
 /** What an edit would turn a file into. `before` is empty for a new file. */
@@ -37,23 +38,28 @@ const toolSchema = z.object({
   }),
 });
 
+/** Claude Code matches edits with plain line feeds, whatever the file uses. */
+const withLf = (text: string): string => text.replaceAll('\r\n', '\n');
+
 /** The file before and after a Write or Edit, or null when there is nothing to check. */
 export function editOf(root: string, hookInput: unknown): FileEdit | null {
   const parsed = toolSchema.safeParse(hookInput);
   if (!parsed.success) return null;
   const { tool_name: tool, tool_input: input } = parsed.data;
-  const file = path.relative(root, path.resolve(root, input.file_path)).split(path.sep).join('/');
-  if (file === '' || file.startsWith('../') || path.isAbsolute(file)) return null;
+  const file = repoRelative(root, input.file_path);
+  if (file === undefined) return null;
 
   let before = '';
   try {
-    before = readFileSync(path.join(root, file), 'utf8');
+    before = withLf(readFileSync(path.join(root, file), 'utf8'));
   } catch {
     // A new file.
   }
-  if (tool === 'Write' && input.content !== undefined) return { file, before, after: input.content };
-  const { old_string: from, new_string: to } = input;
-  if (tool !== 'Edit' || from === undefined || to === undefined || !before.includes(from)) return null;
+  if (tool === 'Write' && input.content !== undefined) return { file, before, after: withLf(input.content) };
+  if (tool !== 'Edit' || input.old_string === undefined || input.new_string === undefined) return null;
+  const from = withLf(input.old_string);
+  const to = withLf(input.new_string);
+  if (!before.includes(from)) return null;
   // A function, because a string replacement would read `$&` in the new code as a pattern.
   return { file, before, after: from === '' || input.replace_all ? before.replaceAll(from, () => to) : before.replace(from, () => to) };
 }
@@ -81,8 +87,8 @@ function topLevel(file: string, code: string): Map<string, TopLevel> {
 }
 
 /** Names an export list or default export makes public. */
-function listedExports(code: string): Set<string> {
-  const source = ts.createSourceFile('a.tsx', code, ts.ScriptTarget.Latest);
+function listedExports(file: string, code: string): Set<string> {
+  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest);
   const names = new Set<string>();
   for (const s of source.statements) {
     if (ts.isExportAssignment(s) && ts.isIdentifier(s.expression)) names.add(s.expression.text);
@@ -95,11 +101,12 @@ function listedExports(code: string): Set<string> {
 let project: Project | undefined;
 
 /** Units of a few statements taken out of their file; types that come from elsewhere stay unknown. */
-function unitsOf(code: string, withFragments: boolean): ExtractedUnit[] {
+function unitsOf(file: string, code: string, withFragments: boolean): ExtractedUnit[] {
   // Shared, because a new project parses the TypeScript lib files again.
   project ??= new Project({ useInMemoryFileSystem: true, compilerOptions: { strict: true, jsx: ts.JsxEmit.ReactJSX } });
-  const file = project.createSourceFile('/edit.tsx', code, { overwrite: true });
-  return extractUnits(file, '/', withFragments ? { minLines: 1, minComplexity: 1 } : null);
+  // `<T>(x: T) => x` is JSX in a .tsx file and a function in a .ts file.
+  const source = project.createSourceFile(/\.[cm]?ts$/.test(file) ? '/edit.ts' : '/edit.tsx', code, { overwrite: true });
+  return extractUnits(source, '/', withFragments ? { minLines: 1, minComplexity: 1 } : null);
 }
 
 const lines = (code: string): string[] =>
@@ -123,9 +130,9 @@ export function newDeclarations({ file, before, after }: FileEdit): NewDeclarati
   const found: NewDeclaration[] = [];
 
   if (added.length > 0) {
-    const listed = listedExports(after);
+    const listed = listedExports(file, after);
     const names = new Set(added.map(([name]) => name));
-    for (const u of unitsOf([...new Set(added.map(([, d]) => d.text))].join('\n'), false)) {
+    for (const u of unitsOf(file, [...new Set(added.map(([, d]) => d.text))].join('\n'), false)) {
       if (u.kind === 'method' || !names.has(u.name)) continue;
       const exported = u.exported || listed.has(u.name);
       // Local types are part of the code next to them, such as the props of a component.
@@ -137,7 +144,7 @@ export function newDeclarations({ file, before, after }: FileEdit): NewDeclarati
   if (changed.length > 0) {
     const known = new Set(lines(before));
     for (const [name, d] of changed) {
-      for (const u of unitsOf(d.text, true)) {
+      for (const u of unitsOf(file, d.text, true)) {
         if (u.fragment?.shape !== 'statements') continue;
         if (lines(u.code).filter((l) => !known.has(l)).length < MIN_BLOCK_LINES) continue;
         found.push({ name, kind: 'block', exported: false, ...describe(u) });

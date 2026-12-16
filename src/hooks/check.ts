@@ -39,10 +39,15 @@ function isOther(c: Candidate, d: NewDeclaration, edit: FileEdit, declared: Read
 }
 
 export async function checkEdit(edit: FileEdit, config: Config, deps: CheckDeps): Promise<CheckResult> {
-  // Exported units first: they are the ones the gate is about.
-  const declarations = newDeclarations(edit)
-    .sort((a, b) => Number(b.exported) - Number(a.exported))
-    .slice(0, MAX_LOOKUPS);
+  const isGated = (d: NewDeclaration): boolean => d.exported && GATED.has(d.kind);
+  const all = newDeclarations(edit);
+  const gated = all.filter(isGated);
+  // Lookups cost time, so the rest fills up what the units the gate is about leave free.
+  const others = all.filter((d) => !isGated(d)).sort((a, b) => Number(a.kind === 'type') - Number(b.kind === 'type'));
+  const declarations = [
+    ...(config.hooks.mode === 'gate' ? gated : gated.slice(0, MAX_LOOKUPS)),
+    ...others.slice(0, Math.max(0, MAX_LOOKUPS - gated.length)),
+  ];
   if (declarations.length === 0) return SILENT;
 
   const declared = declaredNames(edit);
@@ -57,8 +62,7 @@ export async function checkEdit(edit: FileEdit, config: Config, deps: CheckDeps)
   if (config.hooks.mode === 'gate') {
     const blocking = matches.filter(
       ({ declaration: d, candidate: c }) =>
-        d.exported &&
-        GATED.has(d.kind) &&
+        isGated(d) &&
         c.score >= config.gateScore &&
         // A match the package cannot import is a suggestion for a person.
         c.verdict !== 'promote' &&
@@ -67,7 +71,7 @@ export async function checkEdit(edit: FileEdit, config: Config, deps: CheckDeps)
     if (blocking.length > 0) {
       const shown = blocking.slice(0, MAX_SHOWN);
       deps.onBlock(shown.map((m) => m.candidate.id));
-      return { decision: 'block', text: renderBlock(shown) };
+      return { decision: 'block', text: renderBlock(shown, config.root) };
     }
   }
   return { decision: 'inject', text: renderAdvice(matches.slice(0, MAX_SHOWN)) };

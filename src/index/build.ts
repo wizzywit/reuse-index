@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import fg from 'fast-glob';
+import { setImmediate as yieldToEvents } from 'node:timers/promises';
 import { Project, ts, type SourceFile } from 'ts-morph';
 import { z } from 'zod';
 import { buildKeyOf, type Config } from '../config.js';
 import { dependencyUnits, findDependency } from '../deps/dependencies.js';
 import { createEmbedder, documentText, type Embedder } from '../embed/embedder.js';
 import { extractUnits } from '../extract/units.js';
+import { repoRelative } from '../root.js';
 import { loadWorkspace, type Workspace } from '../scope/workspace.js';
 import { openStore, type Store } from '../store/store.js';
 import type { Unit } from '../types.js';
@@ -65,7 +67,7 @@ function syntaxError(project: Project, sf: SourceFile): string | null {
 
 function scan(config: Config, paths: readonly string[] | undefined): string[] {
   if (paths) {
-    const wanted = paths.map((p) => p.split(path.sep).join('/'));
+    const wanted = paths.flatMap((p) => repoRelative(config.root, p) ?? []);
     // Escape so route files like `[...slug].tsx` or `(group)/page.tsx` are matched literally.
     const matching = new Set(fg.sync(wanted.map((p) => fg.escapePath(p)), { cwd: config.root, ignore: config.exclude }));
     return wanted.filter((p) => matching.has(p));
@@ -140,7 +142,7 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
     const paths = known.size === 0 ? undefined : options.paths;
     const scanned = scan(config, paths);
     const scannedSet = new Set(scanned);
-    const candidates = paths ? paths.map((p) => p.split(path.sep).join('/')) : [...known.keys()];
+    const candidates = paths ? paths.flatMap((p) => repoRelative(config.root, p) ?? []) : [...known.keys()];
     const removed = candidates.filter((f) => known.has(f) && !scannedSet.has(f) && !f.startsWith(DEPENDENCY));
     const allowed = new Set(config.allowlistDeps.map((name) => DEPENDENCY + name));
     const removedDependencies = [...known.keys()].filter((f) => f.startsWith(DEPENDENCY) && !allowed.has(f));
@@ -158,6 +160,8 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
     const parsed: ParsedFile[] = paths ? [] : parseDependencies(config, workspace, known, fileErrors);
     const brokenHashes: { file: string; hash: string }[] = [];
     for (const { file, hash, sf } of sources) {
+      // Lets a daemon answer between files.
+      await yieldToEvents();
       try {
         const error = syntaxError(project, sf);
         if (error !== null) throw new Error(error);

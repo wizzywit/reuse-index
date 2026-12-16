@@ -6,6 +6,7 @@ import { editOf } from '../hooks/declarations.js';
 import { buildIndex, isIndexed, META_LAST_REPORT, staleFiles, type BuildReport } from '../index/build.js';
 import { AcknowledgeError, createLedger, type Acknowledgement } from '../ledger/ledger.js';
 import { referencesTo, type References } from '../refs/references.js';
+import { repoRelative } from '../root.js';
 import { createSearcher, type Searcher } from '../search/search.js';
 import { openIndex } from '../store/open-index.js';
 import { storeExists, type StoreStats } from '../store/store.js';
@@ -140,8 +141,8 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
     reindex,
 
     async reindexFile(file) {
-      const rel = path.relative(config.root, path.resolve(config.root, file)).split(path.sep).join('/');
-      if (!rel.startsWith('../') && isIndexed(config, rel)) await reindex([rel]);
+      const rel = repoRelative(config.root, file);
+      if (rel !== undefined && isIndexed(config, rel)) await reindex([rel]);
     },
 
     async check(hookInput) {

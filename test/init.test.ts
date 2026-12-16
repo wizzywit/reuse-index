@@ -60,6 +60,54 @@ describe('initRepo', () => {
     expect(read(root, 'AGENTS.md').match(/reuse-index:start/g)).toHaveLength(1);
   });
 
+  it('keeps hooks the user added next to ours', () => {
+    const root = repo();
+    initRepo(root, { packageDir: PACKAGE });
+    const settings = JSON.parse(read(root, SETTINGS)) as { hooks: { PreToolUse: { hooks: object[] }[] } };
+    settings.hooks.PreToolUse[0]?.hooks.push({ type: 'command', command: './my-lint.sh' });
+    writeFileSync(path.join(root, SETTINGS), JSON.stringify(settings));
+    initRepo(root, { packageDir: PACKAGE });
+    expect(read(root, SETTINGS)).toContain('./my-lint.sh');
+    expect(read(root, SETTINGS).match(/pre-tool-use/g)).toHaveLength(1);
+  });
+
+  it('can be run again when installed in a folder with another name', () => {
+    const root = repo();
+    for (let i = 0; i < 3; i++) initRepo(root, { packageDir: '/opt/ri' });
+    expect(read(root, SETTINGS).match(/pre-tool-use/g)).toHaveLength(1);
+  });
+
+  it('does not guess where its AGENTS.md section ends', () => {
+    const root = repo({ 'AGENTS.md': '<!-- reuse-index:start -->\nold\n\n## Mine\n\nKeep this.\n' });
+    expect(() => initRepo(root, { packageDir: PACKAGE })).toThrow(/reuse-index:end/);
+    expect(read(root, 'AGENTS.md')).toContain('Keep this.');
+    expect(existsSync(path.join(root, SETTINGS))).toBe(false);
+  });
+
+  it('only edits git hooks it can extend safely', () => {
+    const root = repo();
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    const python = '#!/usr/bin/env python3\nprint("mine")\n';
+    writeFileSync(path.join(root, '.git/hooks/post-checkout'), python, { mode: 0o755 });
+    writeFileSync(path.join(root, '.git/hooks/post-merge'), '#!/bin/sh\necho mine\nexit 0\n', { mode: 0o644 });
+    const report = initRepo(root, { packageDir: PACKAGE, gitHooks: true });
+    expect(read(root, '.git/hooks/post-checkout')).toBe(python);
+    expect(report.next.join('\n')).toMatch(/post-checkout/);
+    const merge = read(root, '.git/hooks/post-merge');
+    expect(merge.indexOf('reuse-index:start')).toBeLessThan(merge.indexOf('exit 0'));
+    expect(statSync(path.join(root, '.git/hooks/post-merge')).mode & 0o777).toBe(0o644);
+  });
+
+  it('stays out of a shared git hooks folder', () => {
+    const root = repo();
+    const shared = repo();
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['config', 'core.hooksPath', shared], { cwd: root });
+    const report = initRepo(root, { packageDir: PACKAGE, gitHooks: true });
+    expect(existsSync(path.join(shared, 'post-checkout'))).toBe(false);
+    expect(report.next.join('\n')).toMatch(/post-checkout/);
+  });
+
   it('uses shared files and relative paths when the repo depends on the package', () => {
     const root = repo({ 'node_modules/reuse-index/package.json': '{}', '.mcp.json': '{"mcpServers":{"other":{"command":"x"}}}' });
     const report = initRepo(root, { packageDir: path.join(root, 'node_modules/reuse-index') });
@@ -85,7 +133,7 @@ describe('initRepo', () => {
     writeFileSync(hook, '#!/bin/sh\necho mine\n', { mode: 0o755 });
     initRepo(root, { packageDir: PACKAGE, gitHooks: true });
     initRepo(root, { packageDir: PACKAGE, gitHooks: true });
-    expect(readFileSync(hook, 'utf8')).toMatch(/^#!\/bin\/sh\necho mine\n/);
+    expect(readFileSync(hook, 'utf8')).toMatch(/^#!\/bin\/sh\n# reuse-index:start\n[^]*\necho mine\n$/);
     expect(readFileSync(hook, 'utf8').match(/reuse-index:start/g)).toHaveLength(1);
     const checkout = path.join(root, '.git/hooks/post-checkout');
     expect(statSync(checkout).mode & 0o111).not.toBe(0);

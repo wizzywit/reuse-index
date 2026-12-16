@@ -7,8 +7,9 @@ import { loadConfig, type Config } from '../config.js';
 import type { Embedder } from '../embed/embedder.js';
 import { VERDICTS } from '../ledger/ledger.js';
 import { createService, type Service } from '../service/service.js';
+import { storeExists } from '../store/store.js';
 import { VERSION } from '../version.js';
-import { isPrivate, request } from './client.js';
+import { isAbsent, isPrivate, request } from './client.js';
 import { socketPath, type Reply } from './protocol.js';
 
 export interface Daemon {
@@ -60,11 +61,8 @@ const listen = (server: Server, socket: string): Promise<void> =>
     });
   });
 
-const answers = (socket: string): Promise<boolean> =>
-  request(socket, { op: 'ping' }, 2000).then(
-    () => true,
-    () => false,
-  );
+/** True when a daemon holds the socket, also while it is too busy to answer. */
+const isAlive = (socket: string): Promise<boolean> => request(socket, { op: 'ping' }, 2000).then(() => true, (err: unknown) => !isAbsent(err));
 
 /** Binds the socket unless a living daemon holds it. A lock file keeps two starts from removing each other's socket. */
 async function bind(server: Server, socket: string): Promise<boolean> {
@@ -77,11 +75,12 @@ async function bind(server: Server, socket: string): Promise<boolean> {
   mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
   if (!isPrivate(socket)) throw new Error(`${path.dirname(socket)} is open to other users`);
   const lock = `${socket}.lock`;
-  for (;;) {
+  for (const deadline = Date.now() + 2 * STALE_LOCK_MS; ; ) {
     try {
       closeSync(openSync(lock, 'wx'));
       break;
-    } catch {
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || Date.now() > deadline) throw err;
       const age = existsSync(lock) ? Date.now() - statSync(lock).mtimeMs : 0;
       if (age > STALE_LOCK_MS) rmSync(lock, { force: true });
       else await sleep(20);
@@ -89,7 +88,7 @@ async function bind(server: Server, socket: string): Promise<boolean> {
   }
   try {
     if (existsSync(socket)) {
-      if (await answers(socket)) return false;
+      if (await isAlive(socket)) return false;
       rmSync(socket, { force: true });
     }
     await listen(server, socket);
@@ -110,18 +109,22 @@ export async function startDaemon(root: string, options: DaemonOptions = {}): Pr
     finish = resolve;
   });
 
+  const inBackground = (work: Promise<unknown>): void => {
+    work.then(touch, touch);
+  };
+
   /** The service for the config as it is now, so editing the config file needs no restart. */
   const service = (): Service => {
     const config: Config = loadConfig(path.resolve(root));
     const key = JSON.stringify(config);
     if (active?.key !== key) {
+      const isChange = active !== undefined;
       active?.service.dispose();
       active = { key, service: createService(config, options.embedder ? { embedder: options.embedder } : {}) };
+      // Another exclude list or model means another index.
+      if (isChange && storeExists(config.indexDir)) inBackground(active.service.reindex());
     }
     return active.service;
-  };
-  const inBackground = (work: Promise<unknown>): void => {
-    work.then(touch, touch);
   };
 
   const stop = (): Promise<void> => {

@@ -1,7 +1,8 @@
 import { appendFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { request, spawnDaemon } from './daemon/client.js';
+import { isAbsent, request, spawnDaemon } from './daemon/client.js';
 import { socketPath } from './daemon/protocol.js';
+import { findRoot } from './root.js';
 import { VERSION } from './version.js';
 
 // Runs on every edit, so it starts fast and only forwards: no dependencies, no decisions. Whatever goes wrong
@@ -20,21 +21,6 @@ const readInput = async (): Promise<HookInput> => {
   for await (const chunk of process.stdin) text += String(chunk);
   return JSON.parse(text) as HookInput;
 };
-
-const ancestors = (dir: string): string[] => {
-  const parent = path.dirname(dir);
-  return parent === dir ? [dir] : [dir, ...ancestors(parent)];
-};
-
-/** The repo to check against: where the config file is, else the git root of a JavaScript project. */
-function findRoot(cwd: string): string | undefined {
-  const dirs = ancestors(path.resolve(cwd));
-  const configured = dirs.find((d) => existsSync(path.join(d, 'reuse-index.config.json')));
-  if (configured !== undefined) return configured;
-  const git = dirs.findIndex((d) => existsSync(path.join(d, '.git')));
-  const inRepo = git < 0 ? dirs.slice(0, 1) : dirs.slice(0, git + 1);
-  return inRepo.some((d) => existsSync(path.join(d, 'package.json'))) ? inRepo.at(-1) : undefined;
-}
 
 const print = (hookEventName: string, fields: object): void => {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName, ...fields } }));
@@ -59,12 +45,17 @@ async function postToolUse(root: string, input: HookInput): Promise<void> {
 
 async function sessionStart(root: string): Promise<void> {
   const socket = socketPath(root);
-  const ping = await request(socket, { op: 'ping' }, CHECK_TIMEOUT_MS).catch(() => undefined);
-  if (ping?.ok && field(ping.result, 'version') === VERSION) {
-    await request(socket, { op: 'refresh' }, CHECK_TIMEOUT_MS);
-  } else {
-    if (ping) await request(socket, { op: 'stop' }, CHECK_TIMEOUT_MS).catch(() => undefined);
-    spawnDaemon(root);
+  try {
+    const ping = await request(socket, { op: 'ping' }, CHECK_TIMEOUT_MS);
+    if (ping.ok && field(ping.result, 'version') === VERSION) {
+      await request(socket, { op: 'refresh' }, CHECK_TIMEOUT_MS);
+    } else {
+      await request(socket, { op: 'stop' }, CHECK_TIMEOUT_MS);
+      spawnDaemon(root);
+    }
+  } catch (err) {
+    // One that is too busy to answer is indexing already.
+    if (isAbsent(err)) spawnDaemon(root);
   }
   const state = existsSync(path.join(root, INDEX_DIR, 'index.db')) ? 'has' : 'is getting';
   print('SessionStart', {
@@ -96,7 +87,7 @@ try {
     if (root !== undefined) {
       log(root, event, err);
       // For the next edit; this one goes through.
-      if (existsSync(path.join(root, INDEX_DIR, 'index.db'))) spawnDaemon(root);
+      if (isAbsent(err) && existsSync(path.join(root, INDEX_DIR, 'index.db'))) spawnDaemon(root);
     }
   } catch {
     // Not being able to log must not matter either.

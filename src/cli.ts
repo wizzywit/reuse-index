@@ -13,8 +13,9 @@ import { socketPath } from './daemon/protocol.js';
 import { connectedService } from './daemon/remote.js';
 import { startDaemon } from './daemon/server.js';
 import { initRepo, InitError } from './init.js';
-import { createLedger } from './ledger/ledger.js';
+import { AcknowledgeError, createLedger, VERDICTS } from './ledger/ledger.js';
 import { ExtractError, extractFragment } from './refactor/extract.js';
+import { findRoot } from './root.js';
 import { createService } from './service/service.js';
 import type { Query } from './types.js';
 import { openStore, storeExists, StoreMismatchError, type Store } from './store/store.js';
@@ -31,6 +32,7 @@ commands:
            optional --file <path the new code goes in> and --k <1-10>
   summaries pending   list units without a summary: [--limit <n>] [--path <prefix>]
   summaries apply     store written summaries: --input <file>
+  acknowledge  record a reuse decision: <candidate id> --verdict <v> --reason <text>
   ledger   list recorded reuse decisions
   extract  move a fragment into its own function: <fragment id> --name <name> [--export]
            [--apply]; prints the result and only writes the file with --apply
@@ -71,6 +73,8 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       limit: { type: 'string' },
       path: { type: 'string' },
       input: { type: 'string' },
+      verdict: { type: 'string' },
+      reason: { type: 'string' },
       name: { type: 'string' },
       export: { type: 'boolean' },
       apply: { type: 'boolean' },
@@ -191,6 +195,26 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
         return 1;
       }
     }
+    case 'acknowledge': {
+      const verdict = VERDICTS.find((v) => v === str(values.verdict));
+      const reason = str(values.reason);
+      if (action === undefined || verdict === undefined || reason === undefined) {
+        out(`acknowledge needs a candidate id, --verdict <${VERDICTS.join('|')}> and --reason <text>`);
+        return 2;
+      }
+      const service = createService(loadConfig(root));
+      try {
+        service.acknowledge({ candidate: action, verdict, reason });
+        out('recorded');
+        return 0;
+      } catch (err) {
+        if (!(err instanceof AcknowledgeError || err instanceof IndexMissingError)) throw err;
+        out(err.message);
+        return 1;
+      } finally {
+        service.dispose();
+      }
+    }
     case 'ledger': {
       out(json(createLedger(loadConfig(root).indexDir).entries()));
       return 0;
@@ -211,8 +235,10 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       return 0;
     }
     case 'mcp': {
-      const config = loadConfig(root);
-      await createServer(connectedService(root, () => createService(config))).connect(new StdioServerTransport());
+      // The same repo the hooks work on, also when Claude Code was started in a subfolder.
+      const repo = findRoot(root) ?? root;
+      const config = loadConfig(repo);
+      await createServer(connectedService(repo, () => createService(config))).connect(new StdioServerTransport());
       return 0;
     }
     default:

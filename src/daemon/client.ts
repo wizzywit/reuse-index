@@ -14,14 +14,24 @@ export function isPrivate(socket: string): boolean {
   return stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o077) === 0;
 }
 
-/** The daemon could not be reached, as opposed to an error it answered with. */
-export class DaemonError extends Error {}
+/** No answer from the daemon, as opposed to an error it answered with. Only `absent` means there is none. */
+export class DaemonError extends Error {
+  constructor(
+    readonly kind: 'absent' | 'timeout' | 'closed',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'DaemonError';
+  }
+}
+
+export const isAbsent = (err: unknown): boolean => err instanceof DaemonError && err.kind === 'absent';
 
 /** Sends one message to the daemon. Rejects when there is none; `timeoutMs` 0 waits without limit. */
 export function request(socket: string, message: Message, timeoutMs: number): Promise<Reply> {
   return new Promise((resolve, reject) => {
     if (process.platform !== 'win32' && (!existsSync(socket) || !isPrivate(socket))) {
-      reject(new DaemonError('the daemon is not running'));
+      reject(new DaemonError('absent', 'the daemon is not running'));
       return;
     }
     const connection = connect(socket);
@@ -29,7 +39,7 @@ export function request(socket: string, message: Message, timeoutMs: number): Pr
     const timer =
       timeoutMs > 0 &&
       setTimeout(() => {
-        connection.destroy(new Error(`the daemon timed out after ${timeoutMs} ms`));
+        connection.destroy(new DaemonError('timeout', `the daemon timed out after ${timeoutMs} ms`));
       }, timeoutMs);
     connection.setEncoding('utf8');
     connection.on('connect', () => connection.write(`${JSON.stringify(message)}\n`));
@@ -39,12 +49,13 @@ export function request(socket: string, message: Message, timeoutMs: number): Pr
       connection.end();
       resolve(JSON.parse(received) as Reply);
     });
-    connection.on('error', (err) => {
-      reject(new DaemonError(err.message));
+    connection.on('error', (err: NodeJS.ErrnoException) => {
+      const gone = ['ECONNREFUSED', 'ENOENT', 'ENOTSOCK'].includes(err.code ?? '');
+      reject(err instanceof DaemonError ? err : new DaemonError(gone ? 'absent' : 'closed', err.message));
     });
     connection.on('close', () => {
       if (timer) clearTimeout(timer);
-      reject(new DaemonError('the daemon closed the connection'));
+      reject(new DaemonError('closed', 'the daemon closed the connection'));
     });
   });
 }

@@ -4,7 +4,7 @@ import { AcknowledgeError } from '../ledger/ledger.js';
 import { IndexMissingError, QueryValidationError } from '../search/search.js';
 import type { Service } from '../service/service.js';
 import { VERSION } from '../version.js';
-import { DaemonError, request, spawnDaemon } from './client.js';
+import { DaemonError, isAbsent, request, spawnDaemon } from './client.js';
 import { socketPath, type Message } from './protocol.js';
 
 type Async<F> = F extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never;
@@ -44,20 +44,21 @@ export function remoteService(root: string): RemoteService {
   };
 }
 
+/** Version of the running daemon; `busy` when it is there but does not answer, undefined when there is none. */
 async function runningVersion(root: string): Promise<string | undefined> {
   try {
     const reply = await request(socketPath(root), { op: 'ping' }, 2000);
-    if (!reply.ok || typeof reply.result !== 'object' || reply.result === null) return undefined;
-    return 'version' in reply.result ? String(reply.result.version) : undefined;
-  } catch {
-    return undefined;
+    if (!reply.ok || typeof reply.result !== 'object' || reply.result === null) return 'unknown';
+    return 'version' in reply.result ? String(reply.result.version) : 'unknown';
+  } catch (err) {
+    return isAbsent(err) ? undefined : 'busy';
   }
 }
 
 /** Makes sure a daemon of this version runs. False when none could be started. */
 export async function ensureDaemon(root: string): Promise<boolean> {
   const version = await runningVersion(root);
-  if (version === VERSION) return true;
+  if (version === VERSION || version === 'busy') return true;
   if (version !== undefined) await request(socketPath(root), { op: 'stop' }, 2000).catch(() => undefined);
   spawnDaemon(root);
   for (const deadline = Date.now() + START_TIMEOUT_MS; Date.now() < deadline; ) {
@@ -76,7 +77,8 @@ export function connectedService(root: string, createLocal: () => Service): Remo
     try {
       return await use(remote);
     } catch (err) {
-      if (!(err instanceof DaemonError)) throw err;
+      // Asked again only when nothing can have happened yet; a daemon that stops mid-call is started again.
+      if (!(err instanceof DaemonError) || err.kind === 'timeout') throw err;
     }
     if (await ensureDaemon(root)) return use(remote);
     local ??= createLocal();

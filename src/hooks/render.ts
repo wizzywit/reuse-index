@@ -34,9 +34,11 @@ export function renderAdvice(matches: readonly Match[]): string {
   return `reuse-index found existing code that may already do this:\n${list(matches)}\nThe edit was not blocked. A close match is better imported than written again.`;
 }
 
-export function renderBlock(matches: readonly Match[]): string {
+export function renderBlock(matches: readonly Match[], root: string): string {
   return (
     `reuse-index found existing code that very likely does this already:\n${list(matches)}\n` +
-    'Reuse it, or, if it does not fit, call acknowledge(candidate, verdict, reason) with the id above and retry the edit.'
+    'Reuse it, or, if it does not fit, call acknowledge(candidate, verdict, reason) with the id above and retry the edit. ' +
+    'If the edit is still blocked after that, the tool works on another checkout; run instead:\n' +
+    `reuse-index acknowledge "${matches[0]?.candidate.id ?? ''}" --verdict new --reason "<why it does not fit>" --root "${root}"`
   );
 }
