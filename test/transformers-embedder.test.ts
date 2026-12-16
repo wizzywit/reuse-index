@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { downloadProgress, modelCacheDir, TransformersEmbedder, type ExtractorLike } from '../src/embed/transformers-embedder.js';
 
@@ -43,10 +44,10 @@ describe('TransformersEmbedder', () => {
 
 describe('model files', () => {
   it('are kept outside node_modules, so reinstalling does not download them again', () => {
-    expect(modelCacheDir({ XDG_CACHE_HOME: '/cache' }, 'linux', '/home/me')).toBe('/cache/reuse-index/models');
-    expect(modelCacheDir({}, 'linux', '/home/me')).toBe('/home/me/.cache/reuse-index/models');
-    expect(modelCacheDir({}, 'darwin', '/Users/me')).toBe('/Users/me/Library/Caches/reuse-index/models');
-    expect(modelCacheDir({ REUSE_INDEX_MODELS: '/models' }, 'darwin', '/Users/me')).toBe('/models');
+    expect(modelCacheDir({ XDG_CACHE_HOME: '/cache' }, 'linux', '/home/me')).toBe(path.normalize('/cache/reuse-index/models'));
+    expect(modelCacheDir({}, 'linux', '/home/me')).toBe(path.normalize('/home/me/.cache/reuse-index/models'));
+    expect(modelCacheDir({}, 'darwin', '/Users/me')).toBe(path.normalize('/Users/me/Library/Caches/reuse-index/models'));
+    expect(modelCacheDir({ REUSE_INDEX_MODELS: '/models' }, 'darwin', '/Users/me')).toBe(path.resolve('/models'));
   });
 
   it('report a download in steps of 10%, and nothing when they are already there', () => {

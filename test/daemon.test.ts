@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -16,7 +17,13 @@ import { sampleRepo } from './helpers/repo.js';
 
 // The socket folder is shared by every repo of a user, so the tests get one of their own.
 const realTmp = process.env.TMPDIR;
-const ownTmp = mkdtempSync('/tmp/rt-');
+const isWindows = process.platform === 'win32';
+const SHORT_TMP = isWindows ? tmpdir() : '/tmp';
+const ownTmp = mkdtempSync(path.join(SHORT_TMP, 'rt-'));
+/** Windows has named pipes, which need no folder. */
+const makeSocketDir = (socket: string): void => {
+  if (!isWindows) mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
+};
 beforeAll(() => {
   process.env.TMPDIR = ownTmp;
 });
@@ -92,7 +99,7 @@ describe('daemon', () => {
   it('leaves a daemon alone that is too busy to answer', async () => {
     const { root } = sampleRepo();
     const socket = socketPath(root);
-    mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
+    makeSocketDir(socket);
     // Accepts connections and never replies, like a daemon in the middle of a build.
     const busy = createServer((c) => c.resume());
     await new Promise<void>((resolve) => {
@@ -108,10 +115,10 @@ describe('daemon', () => {
     }
   });
 
-  it('gives up when it cannot create its lock file', async () => {
+  it.skipIf(isWindows)('gives up when it cannot create its lock file', async () => {
     const { root } = sampleRepo();
     const socket = socketPath(root);
-    mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
+    makeSocketDir(socket);
     chmodSync(path.dirname(socket), 0o500);
     try {
       await expect(startDaemon(root)).rejects.toThrow(/EACCES/);
@@ -293,7 +300,7 @@ describe('hook script', () => {
     const { hookSpecificOutput: out } = output.parse(JSON.parse(await hook('session-start', { cwd: path.join(root, 'packages/ui'), source: 'startup' })));
     expect(out.additionalContext).toMatch(/find_reusable/);
     expect(out.additionalContext).not.toContain('\n');
-    const empty = mkdtempSync('/tmp/reuse-none-');
+    const empty = mkdtempSync(path.join(SHORT_TMP, 'reuse-none-'));
     expect(await hook('session-start', { cwd: empty, source: 'startup' })).toBe('');
     rmSync(empty, { recursive: true });
   });
