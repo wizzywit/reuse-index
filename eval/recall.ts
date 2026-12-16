@@ -1,0 +1,76 @@
+import { z } from 'zod';
+import { loadConfig, type Config } from '../src/config.js';
+import { buildIndex } from '../src/index/build.js';
+import { createSearcher } from '../src/search/search.js';
+
+const querySchema = z
+  .object({
+    intent: z.string().optional(),
+    code: z.string().optional(),
+    file: z.string().optional(),
+    expected: z.string(),
+  })
+  .refine((q) => (q.intent ?? '') !== '' || (q.code ?? '') !== '', { error: 'each query needs intent or code' });
+
+export type RecallQuery = z.infer<typeof querySchema>;
+
+export interface RecallMiss {
+  query: string;
+  expected: string;
+  got: string[];
+}
+
+export interface RecallResult {
+  total: number;
+  hits: number;
+  /** Share of queries whose expected unit is in the top 3, ignoring the score floor. */
+  recallAt3: number;
+  /** Same, but counting a hit only if it also clears the configured floor. */
+  recallAt3AboveFloor: number;
+  misses: RecallMiss[];
+}
+
+export function parseQueries(input: unknown): RecallQuery[] {
+  return z.array(querySchema).parse(input);
+}
+
+/** Builds the index for `root` and measures recall@3 for the given queries. */
+export async function runRecall(
+  root: string,
+  queries: readonly RecallQuery[],
+  overrides: Partial<Config> = {},
+): Promise<RecallResult> {
+  const config = { ...loadConfig(root), ...overrides };
+  await buildIndex(config);
+  const searcher = await createSearcher({ ...config, floorScore: 0 });
+  try {
+    let hits = 0;
+    let aboveFloor = 0;
+    const misses: RecallMiss[] = [];
+    for (const q of queries) {
+      const top = await searcher.findReusable({
+        ...(q.intent !== undefined && { intent: q.intent }),
+        ...(q.code !== undefined && { code: q.code }),
+        ...(q.file !== undefined && { file: q.file }),
+        k: 3,
+      });
+      const hit = top.find((c) => c.id === q.expected);
+      if (hit) {
+        hits++;
+        if (hit.score >= config.floorScore) aboveFloor++;
+      } else {
+        misses.push({ query: q.intent ?? q.code ?? '', expected: q.expected, got: top.map((c) => c.id) });
+      }
+    }
+    const total = queries.length;
+    return {
+      total,
+      hits,
+      recallAt3: total === 0 ? 0 : hits / total,
+      recallAt3AboveFloor: total === 0 ? 0 : aboveFloor / total,
+      misses,
+    };
+  } finally {
+    searcher.close();
+  }
+}
