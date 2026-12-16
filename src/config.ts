@@ -68,6 +68,14 @@ export class ConfigError extends Error {
   }
 }
 
+/** Raise when stored units change shape, so older indexes are rebuilt. */
+const INDEX_VERSION = 2;
+
+/** Identifies every setting that changes what the index stores, apart from `dims`. */
+export function buildKeyOf(config: Config): string {
+  return JSON.stringify({ version: INDEX_VERSION, model: config.model });
+}
+
 function readOverrides(file: string): z.infer<typeof fileSchema> {
   let json: unknown;
   try {

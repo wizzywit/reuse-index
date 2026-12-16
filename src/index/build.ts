@@ -4,7 +4,7 @@ import path from 'node:path';
 import fg from 'fast-glob';
 import { Project, ts, type SourceFile } from 'ts-morph';
 import { z } from 'zod';
-import type { Config } from '../config.js';
+import { buildKeyOf, type Config } from '../config.js';
 import { createEmbedder, documentText, type Embedder } from '../embed/embedder.js';
 import { extractUnits } from '../extract/units.js';
 import { loadWorkspace } from '../scope/workspace.js';
@@ -21,6 +21,8 @@ export interface BuildReport {
   filesChanged: number;
   filesRemoved: number;
   unitsWritten: number;
+  /** Units whose text was new or changed; the rest kept their vector. */
+  unitsEmbedded: number;
   /** Files that currently fail to parse; their previous units are kept. */
   errors: BuildError[];
   ms: number;
@@ -70,7 +72,7 @@ function scan(config: Config, paths: readonly string[] | undefined): string[] {
 export async function buildIndex(config: Config, options: BuildOptions = {}): Promise<BuildReport> {
   const started = performance.now();
   const embedder = options.embedder ?? (await createEmbedder(config));
-  const store = openStore(config.indexDir, config.dims);
+  const store = openStore(config.indexDir, config.dims, { buildKey: buildKeyOf(config) });
   try {
     const workspace = loadWorkspace(config.root, config.exclude);
     const known = store.fileHashes();
@@ -111,8 +113,20 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
     }
 
     const allUnits = parsed.flatMap((p) => p.units);
-    const vectors = await embedder.embedDocuments(allUnits.map(documentText));
-    const vectorOf = new Map(allUnits.map((u, i) => [u.id, vectors[i]]));
+    // Keyed by text, so a unit that only moved or was renamed by its line range keeps its vector.
+    const vectorByText = new Map<string, Float32Array>();
+    for (const { file } of parsed) {
+      for (const old of store.unitsOfFile(file)) {
+        const vector = store.vectorOf(old.id);
+        if (vector) vectorByText.set(documentText(old), vector);
+      }
+    }
+    const missing = allUnits.filter((u) => !vectorByText.has(documentText(u)));
+    const vectors = await embedder.embedDocuments(missing.map(documentText));
+    missing.forEach((u, i) => {
+      const vector = vectors[i];
+      if (vector) vectorByText.set(documentText(u), vector);
+    });
 
     store.transaction(() => {
       for (const file of removed) {
@@ -122,7 +136,7 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
       for (const { file, hash, units } of parsed) {
         store.deleteFile(file);
         for (const u of units) {
-          const v = vectorOf.get(u.id);
+          const v = vectorByText.get(documentText(u));
           if (!v) throw new Error(`no embedding for ${u.id}`);
           store.upsert(u, v);
         }
@@ -136,6 +150,7 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
       filesChanged: changed.length,
       filesRemoved: removed.length,
       unitsWritten: allUnits.length,
+      unitsEmbedded: missing.length,
       errors: [...fileErrors].map(([file, message]) => ({ file, message })).sort((a, b) => a.file.localeCompare(b.file)),
       ms: Math.round(performance.now() - started),
     };

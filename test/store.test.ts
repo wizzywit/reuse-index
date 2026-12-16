@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openStore, storeExists, StoreDimsMismatchError, type Store } from '../src/store/store.js';
+import { openStore, storeExists, StoreDimsMismatchError, StoreOutdatedError, type Store } from '../src/store/store.js';
 import { makeUnit, vec } from './helpers/units.js';
 
 const a = makeUnit({
@@ -131,6 +131,46 @@ describe('store', () => {
     const { store } = fresh();
     seed(store);
     expect(store.keywordSearch('slug', 5).map((h) => h.id)).toContain(b.id);
+  });
+
+  it('refuses another build key in read mode', () => {
+    const { dir, store } = fresh(4);
+    store.close();
+    open = [];
+    openStore(dir, 4, { buildKey: 'model-a' }).close();
+    expect(() => openStore(dir, 4, { mode: 'read', buildKey: 'model-b' })).toThrow(StoreOutdatedError);
+    expect(() => openStore(dir, 4, { mode: 'read', buildKey: 'model-b' })).toThrow(/run reuse-index build/);
+    openStore(dir, 4, { mode: 'read', buildKey: 'model-a' }).close();
+  });
+
+  it('treats an index without a build key as outdated', () => {
+    const { dir, store } = fresh(4);
+    seed(store);
+    expect(() => openStore(dir, 4, { mode: 'read', buildKey: 'k' })).toThrow(StoreOutdatedError);
+  });
+
+  it('keeps generated summaries when the index is recreated', () => {
+    const { dir, store } = fresh(4);
+    seed(store);
+    store.putSummary('hash1', 'Does a thing.');
+    store.close();
+    open = [];
+    const next = openStore(dir, 8, { buildKey: 'other' });
+    open.push(next);
+    expect(next.stats().units).toBe(0);
+    expect(next.getSummary('hash1')).toBe('Does a thing.');
+    expect(next.getSummary('nope')).toBeUndefined();
+  });
+
+  it('returns stored vectors and deletes units by owner', () => {
+    const { store } = fresh();
+    store.upsert(a, vec(1, 0, 0, 0), 'dep:x');
+    expect(Array.from(store.vectorOf(a.id) ?? [])).toEqual([1, 0, 0, 0]);
+    expect(store.vectorOf('nope')).toBeUndefined();
+    store.deleteFile(a.file);
+    expect(store.get(a.id)).toBeDefined();
+    store.deleteFile('dep:x');
+    expect(store.get(a.id)).toBeUndefined();
   });
 
   it('refuses a dims mismatch in read mode and leaves the index intact', () => {

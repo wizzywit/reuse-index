@@ -1,17 +1,17 @@
 import path from 'node:path';
 import { Project, ts } from 'ts-morph';
-import type { Config, Weights } from '../config.js';
+import { buildKeyOf, type Config, type Weights } from '../config.js';
 import { createEmbedder, type Embedder } from '../embed/embedder.js';
 import { fingerprintCompat } from '../extract/fingerprint.js';
 import { extractUnits } from '../extract/units.js';
 import { createImportResolver } from '../scope/imports.js';
 import { loadWorkspace, type Workspace } from '../scope/workspace.js';
-import { openStore, storeExists, StoreDimsMismatchError, type Store } from '../store/store.js';
+import { openStore, storeExists, StoreMismatchError, type Store } from '../store/store.js';
 import type { Candidate, Query, ScoreParts, Unit, Verdict } from '../types.js';
 
 export class IndexMissingError extends Error {
-  constructor(indexDir: string, reason = 'no index') {
-    super(`${reason} at ${indexDir}: run reuse-index build`);
+  constructor(indexDir: string, reason?: string) {
+    super(reason ?? `no index at ${indexDir}: run reuse-index build`);
     this.name = 'IndexMissingError';
   }
 }
@@ -84,11 +84,9 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
   const embedder = deps.embedder ?? (await createEmbedder(config));
   let store: Store;
   try {
-    store = openStore(config.indexDir, config.dims, { mode: 'read' });
+    store = openStore(config.indexDir, config.dims, { mode: 'read', buildKey: buildKeyOf(config) });
   } catch (err) {
-    if (err instanceof StoreDimsMismatchError) {
-      throw new IndexMissingError(config.indexDir, `index built with ${err.storedDims} dims, config says ${err.configDims},`);
-    }
+    if (err instanceof StoreMismatchError) throw new IndexMissingError(config.indexDir, err.message);
     throw err;
   }
   const workspace = loadWorkspace(config.root, config.exclude);

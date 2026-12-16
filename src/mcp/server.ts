@@ -1,10 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import type { Config } from '../config.js';
+import { buildKeyOf, type Config } from '../config.js';
 import { buildIndex, META_LAST_REPORT } from '../index/build.js';
 import { createSearcher, IndexMissingError, QueryValidationError, type Searcher } from '../search/search.js';
-import { openStore, storeExists, StoreDimsMismatchError, type Store } from '../store/store.js';
+import { openStore, storeExists, StoreMismatchError, type Store } from '../store/store.js';
 import type { Query } from '../types.js';
 
 export interface ReuseIndexServer {
@@ -28,7 +28,7 @@ function asToolError(err: unknown): CallToolResult {
   if (
     err instanceof QueryValidationError ||
     err instanceof IndexMissingError ||
-    err instanceof StoreDimsMismatchError
+    err instanceof StoreMismatchError
   ) {
     return fail(err.message);
   }
@@ -91,7 +91,7 @@ export function createServer(config: Config): ReuseIndexServer {
       if (!storeExists(config.indexDir)) return fail(new IndexMissingError(config.indexDir).message);
       let store: Store;
       try {
-        store = openStore(config.indexDir, config.dims, { mode: 'read' });
+        store = openStore(config.indexDir, config.dims, { mode: 'read', buildKey: buildKeyOf(config) });
       } catch (err) {
         return asToolError(err);
       }
@@ -115,7 +115,7 @@ export function createServer(config: Config): ReuseIndexServer {
       if (!storeExists(config.indexDir)) return ok({ indexed: false, hint: 'call reindex' });
       let store: Store;
       try {
-        store = openStore(config.indexDir, config.dims, { mode: 'read' });
+        store = openStore(config.indexDir, config.dims, { mode: 'read', buildKey: buildKeyOf(config) });
       } catch (err) {
         return asToolError(err);
       }

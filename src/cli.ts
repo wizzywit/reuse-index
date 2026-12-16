@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ConfigError, loadConfig } from './config.js';
+import { buildKeyOf, ConfigError, loadConfig } from './config.js';
 import { buildIndex, META_LAST_REPORT } from './index/build.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createServer } from './mcp/server.js';
 import { createSearcher, IndexMissingError, QueryValidationError } from './search/search.js';
 import type { Query } from './types.js';
-import { openStore, storeExists, StoreDimsMismatchError, type Store } from './store/store.js';
+import { openStore, storeExists, StoreMismatchError, type Store } from './store/store.js';
 
 export type Writer = (text: string) => void;
 
@@ -61,9 +61,9 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       }
       let store: Store;
       try {
-        store = openStore(config.indexDir, config.dims, { mode: 'read' });
+        store = openStore(config.indexDir, config.dims, { mode: 'read', buildKey: buildKeyOf(config) });
       } catch (err) {
-        if (err instanceof StoreDimsMismatchError) {
+        if (err instanceof StoreMismatchError) {
           out(err.message);
           return 1;
         }
