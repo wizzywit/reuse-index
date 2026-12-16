@@ -3,6 +3,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { z } from 'zod';
+import { splitIdentifiers, tokens } from '../text.js';
 import type { Unit } from '../types.js';
 
 export const DB_FILE = 'index.db';
@@ -62,21 +63,11 @@ const unitSchema = z.object({
   bodyHash: z.string(),
 }) satisfies z.ZodType<Unit>;
 
-/** `humanizeMs` → `humanize ms`, `to_slug` → `to slug`. */
-export function splitIdentifiers(text: string): string {
-  return text
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .replace(/[^A-Za-z0-9]+/g, ' ')
-    .toLowerCase()
-    .trim();
-}
-
 /** Every token quoted and OR-ed, so user text can never be read as FTS5 syntax. */
 function ftsQuery(text: string): string | null {
-  const tokens = splitIdentifiers(text).split(' ').filter((t) => t.length > 1);
-  if (tokens.length === 0) return null;
-  return [...new Set(tokens)].map((t) => `"${t}"`).join(' OR ');
+  const words = tokens(text);
+  if (words.length === 0) return null;
+  return [...new Set(words)].map((t) => `"${t}"`).join(' OR ');
 }
 
 function toBlob(v: Float32Array): Buffer {
