@@ -6,6 +6,7 @@ import type { Config } from '../src/config.js';
 import { HashEmbedder } from '../src/embed/hash-embedder.js';
 import { buildIndex } from '../src/index/build.js';
 import { createSearcher } from '../src/search/search.js';
+import { openIndex } from '../src/store/open-index.js';
 import { applySummaries, pendingSummaries, SummaryInputError } from '../src/summaries/summaries.js';
 import { isTrivialSummary } from '../src/summaries/trivial.js';
 import { sampleRepo } from './helpers/repo.js';
@@ -55,6 +56,9 @@ describe('pendingSummaries', () => {
     const { remaining, units } = pendingSummaries(config);
     const ids = units.map((u) => u.id);
     expect(remaining).toBe(ids.length);
+    const store = openIndex(config);
+    expect(store.stats().withoutSummary).toBe(remaining);
+    store.close();
     expect(ids).toContain(CLOCK);
     expect(ids).not.toContain('packages/utils/src/time.ts#humanizeMs');
     expect(ids).not.toContain('packages/utils/src/strings.ts#toSlug');

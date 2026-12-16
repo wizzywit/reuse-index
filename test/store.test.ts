@@ -1,6 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openStore, storeExists, StoreDimsMismatchError, StoreOutdatedError, type Store } from '../src/store/store.js';
 import { makeUnit, vec } from './helpers/units.js';
@@ -89,10 +90,12 @@ describe('store', () => {
   it('reports stats and existence', () => {
     const { dir, store } = fresh();
     seed(store);
+    store.upsert({ ...a, summarySource: 'jsdoc' }, vec(1, 0, 0, 0));
+    store.upsert({ ...b, summarySource: 'jsdoc' }, vec(0, 1, 0, 0));
     store.setFileHash(a.file, 'x');
     store.setFileHash(b.file, 'y');
     store.setMeta('builtAt', '2026-12-16T00:00:00Z');
-    expect(store.stats()).toEqual({ units: 3, files: 2, builtAt: '2026-12-16T00:00:00Z', dims: 4 });
+    expect(store.stats()).toEqual({ units: 3, withoutSummary: 0, files: 2, builtAt: '2026-12-16T00:00:00Z', dims: 4 });
     expect(storeExists(dir)).toBe(true);
     expect(storeExists(path.join(dir, 'missing'))).toBe(false);
   });
@@ -131,6 +134,20 @@ describe('store', () => {
     const { store } = fresh();
     seed(store);
     expect(store.keywordSearch('slug', 5).map((h) => h.id)).toContain(b.id);
+  });
+
+  it('opens for reading while another process is writing', () => {
+    const { dir, store } = fresh(4);
+    store.close();
+    open = [];
+    const writer = new Database(path.join(dir, 'index.db'));
+    writer.exec('begin immediate');
+    try {
+      openStore(dir, 4, { mode: 'read' }).close();
+    } finally {
+      writer.exec('rollback');
+      writer.close();
+    }
   });
 
   it('refuses another build key in read mode', () => {

@@ -22,6 +22,8 @@ export interface KeywordHit {
 
 export interface StoreStats {
   units: number;
+  /** Units a summary should still be written for; deprecated ones and dependencies do not count. */
+  withoutSummary: number;
   files: number;
   builtAt: string | null;
   dims: number;
@@ -193,7 +195,9 @@ export function openStore(indexDir: string, dims: number, options: OpenOptions =
     removeDb(file);
     db = connect(file);
   }
-  createSchema(db, dims);
+  // An index that fits already has its schema, and writing it again would wait for a running build.
+  const isReady = options.mode === 'read' && readMeta(db, 'dims') !== null;
+  if (!isReady) createSchema(db, dims);
 
   const q = {
     insertUnit: db.prepare<[string, string, string]>('insert or replace into units(id, file, json) values (?, ?, ?)'),
@@ -224,15 +228,21 @@ export function openStore(indexDir: string, dims: number, options: OpenOptions =
     getSummary: db.prepare<[string], { summary: string }>('select summary from summaries where hash = ?'),
     putSummary: db.prepare<[string, string]>('insert or replace into summaries(hash, summary) values (?, ?)'),
     countUnits: db.prepare<[], { n: number }>('select count(*) n from units'),
+    countWithoutSummary: db.prepare<[], { n: number }>(
+      `select count(*) n from units where json ->> 'summarySource' = 'none'
+       and json ->> 'origin' = 'source' and not json ->> 'deprecated'`,
+    ),
     countFiles: db.prepare<[], { n: number }>("select count(*) n from files where file not like 'dep:%'"),
     getMeta: db.prepare<[string], { value: string }>('select value from meta where key = ?'),
     setMeta: db.prepare<[string, string]>('insert or replace into meta(key, value) values (?, ?)'),
   };
 
-  if (options.buildKey !== undefined) q.setMeta.run('buildKey', options.buildKey);
-  db.transaction(() => {
-    for (const s of summaries) q.putSummary.run(s.hash, s.summary);
-  })();
+  if (!isReady) {
+    db.transaction(() => {
+      if (options.buildKey !== undefined) q.setMeta.run('buildKey', options.buildKey);
+      for (const s of summaries) q.putSummary.run(s.hash, s.summary);
+    })();
+  }
 
   const parseUnit = (json: string): Unit => unitSchema.parse(JSON.parse(json));
 
@@ -322,6 +332,7 @@ export function openStore(indexDir: string, dims: number, options: OpenOptions =
     stats() {
       return {
         units: q.countUnits.get()?.n ?? 0,
+        withoutSummary: q.countWithoutSummary.get()?.n ?? 0,
         files: q.countFiles.get()?.n ?? 0,
         builtAt: q.getMeta.get('builtAt')?.value ?? null,
         dims,
