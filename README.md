@@ -7,14 +7,15 @@ name or shape, and write duplicates. `reuse-index` indexes every function, compo
 type by what it does, and answers one question before new code is written: **does something here already
 do this?**
 
-> **Status:** early development. The index, search, MCP server, summaries, and fragments work; agent hooks
-> are next. The package is not published to npm, so install it from source.
+> **Status:** early development. Everything below works, but its effect on agents has not been measured yet
+> (see [Evaluation](#evaluation)). The package is not published to npm, so install it from source.
 
 ## Contents
 
 - [Features](#features)
 - [Installation](#installation)
 - [Quick start](#quick-start)
+- [Use with Claude Code](#use-with-claude-code)
 - [CLI](#cli)
 - [MCP server](#mcp-server)
 - [Summaries](#summaries)
@@ -23,10 +24,13 @@ do this?**
 - [Evaluation](#evaluation)
 - [Development](#development)
 - [Roadmap](#roadmap)
+- [Keep a warm index in CI](#keep-a-warm-index-in-ci)
 - [License](#license)
 
 ## Features
 
+- **Checks edits as they happen:** hooks show your agent existing code before it writes a duplicate, and can
+  block the edit if you want.
 - **Search by intent or by code:** describe what you need, or pass the draft you are about to write.
 - **Actionable verdicts:** each result says whether to import the code, export it first, extract it, or move
   it to a shared package, and gives the import path to use.
@@ -78,7 +82,47 @@ Each result names the existing code and says how to reuse it (shortened):
 ]
 ```
 
-The index is written to `.reuse-index` in the indexed repository. Add that folder to its `.gitignore`.
+The index is written to `.reuse-index` in the indexed repository. Git ignores that folder by itself.
+
+## Use with Claude Code
+
+Set up a repository with one command:
+
+```sh
+node /path/to/reuse-index/dist/bin.js init --root /path/to/repo
+```
+
+It adds the following, keeps everything else in those files, and can be run again at any time:
+
+- **Hooks** in `.claude/settings.local.json` that check each write, keep the index current, and tell new
+  sessions about it
+- **Skills** in `.claude/skills`: `reuse-first` for planning and `index-summaries` for missing descriptions
+- **A section in `AGENTS.md`** for other agents, and a `.gitignore` entry
+
+Then run the `claude mcp add` command it prints. To refresh the index after checkouts and merges as well, add
+`--git-hooks`.
+
+When your agent writes a new function that looks like an existing one, it sees this before the edit goes
+through:
+
+```text
+reuse-index found existing code that may already do this:
+1. for splitWords: splitIdentifiers from "../text.js" (src/text.ts:2)
+   export function splitIdentifiers(text: string): string
+   score 0.72  verdict: reuse  id: src/text.ts#splitIdentifiers
+```
+
+If the check fails or takes longer than a second, the edit goes through. Reasons are logged in
+`.reuse-index/hook.log`.
+
+### Block likely duplicates
+
+By default the hooks only advise. With `"hooks": { "mode": "gate" }` in the [configuration](#configuration), a
+new exported function, component, or hook that scores `gateScore` or higher is blocked. The agent has to
+reuse the existing code, or record why it does not fit with the `acknowledge` tool. List these decisions with
+`reuse-index ledger`.
+
+How often this blocks an edit that should go through has not been measured, so try it before you rely on it.
 
 ## CLI
 
@@ -91,11 +135,15 @@ reuse-index <command> [--root <dir>]
 
 | Command | Description |
 | --- | --- |
+| `init` | Set up a repository for Claude Code and other agents; `--git-hooks` adds git hooks |
 | `build` | Index the repository (incremental) |
 | `status` | Show index statistics and files that failed to parse |
 | `query` | Find reusable code |
 | `summaries pending` | List units without a summary |
 | `summaries apply` | Store written summaries |
+| `extract <fragment id>` | Move part of a larger unit into its own function |
+| `ledger` | List recorded reuse decisions |
+| `daemon` | Keep the index open for the hooks and the MCP server; `daemon stop` ends it |
 | `mcp` | Run the MCP server on stdio |
 
 Options for `query` (`--intent`, `--code-file`, or both are required):
@@ -115,9 +163,22 @@ Options for `summaries`:
 | `--path <prefix>` | `pending`: list only units in files that start with this path |
 | `--input <file>` | `apply`: JSON list of `{ id, bodyHash, summary }` |
 
+Options for `extract`:
+
+| Option | Description |
+| --- | --- |
+| `--name <name>` | Name of the new function (required) |
+| `--export` | Export the new function |
+| `--apply` | Write the file; without it the result is only printed |
+
+`extract` uses TypeScript's own refactoring. It writes only when the part uses at most 3 variables of the
+function around it, assigns none of them, does not use `this`, a test file imports the code it is taken from,
+and the result has no new type errors. Run those tests afterward; the command does not.
+
 ## MCP server
 
-Add the server to Claude Code from the repository you want to search:
+Add the server to Claude Code from the repository you want to search. It uses the daemon and starts it when
+needed:
 
 ```sh
 claude mcp add reuse-index -- node /absolute/path/to/reuse-index/dist/bin.js mcp --root .
@@ -126,7 +187,8 @@ claude mcp add reuse-index -- node /absolute/path/to/reuse-index/dist/bin.js mcp
 | Tool | Description |
 | --- | --- |
 | `find_reusable(intent?, code?, file?, k?)` | Find existing code that already does the job |
-| `get_symbol(id)` | Get the full record of one indexed unit, including its source |
+| `get_symbol(id)` | Get the full record of one indexed unit, with its source, callers, and tests |
+| `acknowledge(candidate, verdict, reason)` | Record a decision, which lets a blocked edit through |
 | `index_status()` | Show index statistics and files that failed to parse |
 | `reindex(paths?)` | Index changed files, or only the given paths |
 
@@ -164,7 +226,8 @@ field is optional.
 | `indexDir` | `.reuse-index` | Location of the index |
 | `fragments` | `{ "minLines": 30, "minComplexity": 8 }` | A unit that reaches either limit is also indexed in parts |
 | `allowlistDeps` | `[]` | Dependencies to index from their `.d.ts` files, e.g. `["lodash", "date-fns"]` |
-| `gateScore` | `0.85` | Reserved, not used yet |
+| `hooks` | `{ "mode": "advise" }` | `advise` shows matches before a write, `gate` also blocks likely duplicates, `off` does neither |
+| `gateScore` | `0.85` | Score at which `gate` blocks |
 
 ## How it works
 
@@ -181,7 +244,8 @@ field is optional.
    vector search (cosine).
 5. **Search:** vector, keyword, and fingerprint matches form the candidate pool. Each candidate is scored
    `0.6 × semantic + 0.25 × fingerprint + 0.15 × keyword`. When the query has no code to fingerprint, that
-   weight is spread over the other two. A unit and its parts share one result.
+   weight is spread over the other two. Between two components or two hooks, props, elements, state, and
+   effects are compared instead of the fingerprint. A unit and its parts share one result.
 6. **Verdict:** each result gets one of the verdicts below. Deprecated units are never returned.
 
 | Verdict | Meaning |
@@ -198,6 +262,8 @@ last-token pooling. `jina-code-embeddings` scores higher on code retrieval, but 
 CC BY-NC 4.0 (non-commercial) and ships only as GGUF, so it is not used.
 
 ## Evaluation
+
+### Search
 
 The recall eval asks for known units without using their names, and counts how often the expected unit is
 in the top 3:
@@ -222,6 +288,16 @@ summaries, and the agent that wrote the summaries did not see them.
 drops correct results. It is not tuned yet: both code bases are small, and an eval on a production repository
 is planned for that.
 
+### Hook latency
+
+Measured on an M1 Pro with the real model, including the start of Node: about 110 ms for an edit that adds a
+function and 40 ms for one that does not. The first check after the daemon starts takes about 450 ms.
+
+### Effect on agents
+
+Not measured yet. Whether agents reuse more code with these tools, and how often the gate blocks an edit that
+should go through, needs an eval with real agent sessions.
+
 ## Development
 
 ```sh
@@ -236,8 +312,22 @@ The code is strict TypeScript. ESLint bans `any`, and external data is validated
 
 - [x] Index, hybrid search, CLI, and MCP server
 - [x] Generated summaries, fragments of large units, and allowlisted dependencies
-- [ ] Agent hooks, and an eval on a production repository
-- [ ] Reuse gate and extraction
+- [x] Agent hooks, reuse gate, and extraction
+- [ ] Eval with agents on a real repository, and tuned thresholds
+- [ ] npm release and plugin marketplace
+
+## Keep a warm index in CI
+
+The index is one folder, so a CI cache is enough to start large repositories warm. For GitHub Actions:
+
+```yaml
+- uses: actions/cache@v4
+  with:
+    path: .reuse-index
+    key: reuse-index-${{ github.sha }}
+    restore-keys: reuse-index-
+- run: node /path/to/reuse-index/dist/bin.js build
+```
 
 ## License
 
