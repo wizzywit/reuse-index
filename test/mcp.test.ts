@@ -3,7 +3,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildIndex } from '../src/index/build.js';
-import { createServer, type ReuseIndexServer } from '../src/mcp/server.js';
+import { createServer } from '../src/mcp/server.js';
+import { createService, type Service } from '../src/service/service.js';
 import { sampleRepo } from './helpers/repo.js';
 
 const toolResult = z.object({
@@ -11,11 +12,11 @@ const toolResult = z.object({
   isError: z.boolean().optional(),
 });
 
-let running: { client: Client; server: ReuseIndexServer }[] = [];
+let running: { client: Client; service: Service }[] = [];
 afterEach(async () => {
   for (const r of running) {
     await r.client.close();
-    r.server.dispose();
+    r.service.dispose();
   }
   running = [];
 });
@@ -23,11 +24,12 @@ afterEach(async () => {
 async function connect(built: boolean, serveDims?: number): Promise<Client> {
   const { config } = sampleRepo();
   if (built) await buildIndex(config);
-  const server = createServer(serveDims === undefined ? config : { ...config, dims: serveDims });
+  const service = createService(serveDims === undefined ? config : { ...config, dims: serveDims });
+  const server = createServer(service);
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0.0.0' });
-  await Promise.all([server.server.connect(serverSide), client.connect(clientSide)]);
-  running.push({ client, server });
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  running.push({ client, service });
   return client;
 }
 

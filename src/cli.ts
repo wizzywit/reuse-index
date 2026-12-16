@@ -7,6 +7,11 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createServer } from './mcp/server.js';
 import { createSearcher, IndexMissingError, QueryValidationError } from './search/search.js';
 import { applySummaries, pendingSummaries, SummaryInputError, type PendingOptions } from './summaries/summaries.js';
+import { request } from './daemon/client.js';
+import { socketPath } from './daemon/protocol.js';
+import { connectedService } from './daemon/remote.js';
+import { startDaemon } from './daemon/server.js';
+import { createService } from './service/service.js';
 import type { Query } from './types.js';
 import { openStore, storeExists, StoreMismatchError, type Store } from './store/store.js';
 
@@ -21,6 +26,7 @@ commands:
            optional --file <path the new code goes in> and --k <1-10>
   summaries pending   list units without a summary: [--limit <n>] [--path <prefix>]
   summaries apply     store written summaries: --input <file>
+  daemon   keep the index open for hooks and the MCP server; daemon stop ends it
   mcp      run the MCP server on stdio`;
 
 const json = (value: unknown): string => JSON.stringify(value, null, 2);
@@ -146,13 +152,24 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       out(USAGE);
       return 2;
     }
+    case 'daemon': {
+      if (action === 'stop') {
+        const reply = await request(socketPath(root), { op: 'stop' }, 5000).catch(() => undefined);
+        out(reply?.ok ? 'stopped' : 'no daemon is running');
+        return 0;
+      }
+      loadConfig(root);
+      const daemon = await startDaemon(root, { refresh: true });
+      if (!daemon) {
+        out('a daemon is already running');
+        return 0;
+      }
+      await daemon.stopped;
+      return 0;
+    }
     case 'mcp': {
-      const mcp = createServer(loadConfig(root));
-      const transport = new StdioServerTransport();
-      transport.onclose = () => {
-        mcp.dispose();
-      };
-      await mcp.server.connect(transport);
+      const config = loadConfig(root);
+      await createServer(connectedService(root, () => createService(config))).connect(new StdioServerTransport());
       return 0;
     }
     default:

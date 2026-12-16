@@ -1,19 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { buildKeyOf, type Config } from '../config.js';
-import { buildIndex, META_LAST_REPORT } from '../index/build.js';
-import { createSearcher, IndexMissingError, QueryValidationError, type Searcher } from '../search/search.js';
-import { openStore, storeExists, StoreMismatchError, type Store } from '../store/store.js';
+import { ConfigError } from '../config.js';
+import type { RemoteService } from '../daemon/remote.js';
+import { IndexMissingError, QueryValidationError } from '../search/search.js';
+import type { Service } from '../service/service.js';
 import type { Query } from '../types.js';
-
-export interface ReuseIndexServer {
-  server: McpServer;
-  /** Closes the open index; call when the transport closes. */
-  dispose(): void;
-}
-
-const VERSION = '0.1.0';
+import { VERSION } from '../version.js';
 
 function ok(value: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
@@ -24,29 +17,17 @@ function fail(message: string): CallToolResult {
 }
 
 /** Expected errors become tool errors the agent can read; anything else is rethrown. */
-function asToolError(err: unknown): CallToolResult {
-  if (
-    err instanceof QueryValidationError ||
-    err instanceof IndexMissingError ||
-    err instanceof StoreMismatchError
-  ) {
-    return fail(err.message);
+async function answer(work: () => Promise<CallToolResult>): Promise<CallToolResult> {
+  try {
+    return await work();
+  } catch (err) {
+    if (err instanceof QueryValidationError || err instanceof IndexMissingError || err instanceof ConfigError) return fail(err.message);
+    throw err;
   }
-  throw err;
 }
 
-export function createServer(config: Config): ReuseIndexServer {
+export function createServer(service: RemoteService | Service): McpServer {
   const server = new McpServer({ name: 'reuse-index', version: VERSION });
-  let searcher: Searcher | null = null;
-
-  const getSearcher = async (): Promise<Searcher> => {
-    searcher ??= await createSearcher(config);
-    return searcher;
-  };
-  const resetSearcher = (): void => {
-    searcher?.close();
-    searcher = null;
-  };
 
   server.registerTool(
     'find_reusable',
@@ -66,18 +47,15 @@ export function createServer(config: Config): ReuseIndexServer {
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ intent, code, file, k }) => {
-      const query: Query = {};
-      if (intent !== undefined) query.intent = intent;
-      if (code !== undefined) query.code = code;
-      if (file !== undefined) query.file = file;
-      if (k !== undefined) query.k = k;
-      try {
-        return ok(await (await getSearcher()).findReusable(query));
-      } catch (err) {
-        return asToolError(err);
-      }
-    },
+    ({ intent, code, file, k }) =>
+      answer(async () => {
+        const query: Query = {};
+        if (intent !== undefined) query.intent = intent;
+        if (code !== undefined) query.code = code;
+        if (file !== undefined) query.file = file;
+        if (k !== undefined) query.k = k;
+        return ok(await service.find(query));
+      }),
   );
 
   server.registerTool(
@@ -88,45 +66,23 @@ export function createServer(config: Config): ReuseIndexServer {
       inputSchema: { id: z.string().describe('Unit id as returned by find_reusable, e.g. src/time.ts#humanizeMs') },
       annotations: { readOnlyHint: true },
     },
-    ({ id }) => {
-      if (!storeExists(config.indexDir)) return fail(new IndexMissingError(config.indexDir).message);
-      let store: Store;
-      try {
-        store = openStore(config.indexDir, config.dims, { mode: 'read', buildKey: buildKeyOf(config) });
-      } catch (err) {
-        return asToolError(err);
-      }
-      try {
-        const unit = store.get(id);
+    ({ id }) =>
+      answer(async () => {
+        const unit = await service.symbol(id);
         return unit ? ok(unit) : fail(`no unit with id ${id}`);
-      } finally {
-        store.close();
-      }
-    },
+      }),
   );
 
   server.registerTool(
     'index_status',
     {
       title: 'Index status',
-      description: 'Number of indexed units, units without a summary, and files; when the index was built, and files that failed to parse.',
+      description:
+        'Number of indexed units and files, units without a summary, files changed since the last build, ' +
+        'when the index was built, and files that failed to parse.',
       annotations: { readOnlyHint: true },
     },
-    () => {
-      if (!storeExists(config.indexDir)) return ok({ indexed: false, hint: 'call reindex' });
-      let store: Store;
-      try {
-        store = openStore(config.indexDir, config.dims, { mode: 'read', buildKey: buildKeyOf(config) });
-      } catch (err) {
-        return asToolError(err);
-      }
-      try {
-        const last = store.getMeta(META_LAST_REPORT);
-        return ok({ indexed: true, ...store.stats(), lastReport: last === null ? null : (JSON.parse(last) as unknown) });
-      } finally {
-        store.close();
-      }
-    },
+    () => answer(async () => ok(await service.status())),
   );
 
   server.registerTool(
@@ -136,11 +92,8 @@ export function createServer(config: Config): ReuseIndexServer {
       description: 'Re-index changed files. Pass repo-relative paths to rebuild only those files.',
       inputSchema: { paths: z.array(z.string()).optional().describe('Repo-relative paths; omit to scan the repo') },
     },
-    async ({ paths }) => {
-      resetSearcher();
-      return ok(await buildIndex(config, paths === undefined ? {} : { paths }));
-    },
+    ({ paths }) => answer(async () => ok(await service.reindex(paths))),
   );
 
-  return { server, dispose: resetSearcher };
+  return server;
 }

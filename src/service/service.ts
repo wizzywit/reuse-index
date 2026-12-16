@@ -19,6 +19,8 @@ export interface Service {
   symbol(id: string): Unit | undefined;
   status(): IndexStatus;
   reindex(paths?: readonly string[]): Promise<BuildReport>;
+  /** Reindexes one file, given by any path; does nothing for a file the index does not cover. */
+  reindexFile(file: string): Promise<void>;
   /** Checks a Write or Edit before it happens; takes the PreToolUse hook's input. */
   check(hookInput: unknown): Promise<CheckResult>;
   dispose(): void;
@@ -85,6 +87,17 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
     }
   };
 
+  const reindex = (paths?: readonly string[]): Promise<BuildReport> => {
+    // One at a time: two builds of the same file would embed it twice.
+    const build = builds.then(async () => {
+      const report = await buildIndex(config, { embedder: await getEmbedder(), ...(paths && { paths }) });
+      retire();
+      return report;
+    });
+    builds = build.catch(() => undefined);
+    return build;
+  };
+
   return {
     find: (query) => withSearcher((s) => s.findReusable(query)),
 
@@ -113,15 +126,11 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
       }
     },
 
-    reindex(paths) {
-      // One at a time: two builds of the same file would embed it twice.
-      const build = builds.then(async () => {
-        const report = await buildIndex(config, { embedder: await getEmbedder(), ...(paths && { paths }) });
-        retire();
-        return report;
-      });
-      builds = build.catch(() => undefined);
-      return build;
+    reindex,
+
+    async reindexFile(file) {
+      const rel = path.relative(config.root, path.resolve(config.root, file)).split(path.sep).join('/');
+      if (!rel.startsWith('../') && isIndexed(config, rel)) await reindex([rel]);
     },
 
     async check(hookInput) {
