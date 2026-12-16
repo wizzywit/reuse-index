@@ -1,4 +1,4 @@
-import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -115,6 +115,42 @@ describe('findReusable', () => {
     expect(fingerprintOfCode('export const a = (n: number): string => String(n);')).toBe('(number) -> string');
     expect(fingerprintOfCode('export const b = (s: string): boolean => s === "";')).toBe('(string) -> boolean');
     expect(fingerprintOfCode('const notAFunction = 1;')).toBeNull();
+  });
+
+  it('looks past matches it cannot return', async () => {
+    const repo = sampleRepo();
+    const file = (rel: string, text: string): void => {
+      mkdirSync(path.dirname(path.join(repo.root, rel)), { recursive: true });
+      writeFileSync(path.join(repo.root, rel), text);
+    };
+    file('packages/utils/package.json', '{"name":"@sample/utils","dependencies":{"days":"1"}}');
+    file('node_modules/days/package.json', '{"name":"days","version":"1.0.0","types":"index.d.ts"}');
+    const many = Array.from({ length: 60 }, (_, i) => `/** Add days to a date. */\nexport declare function addDays${i}(d: Date): Date;`);
+    file('node_modules/days/index.d.ts', many.join('\n'));
+    file('packages/ui/src/shift.ts', '/** Shifts a date by some days. */\nexport function shift(d: Date): Date { return d; }\n');
+    const cfg = { ...repo.config, floorScore: 0, allowlistDeps: ['days'] };
+    await buildIndex(cfg);
+    const s = await createSearcher(cfg);
+    try {
+      const found = await s.findReusable({ intent: 'add days to a date', file: 'packages/ui/src/new.ts' });
+      expect(names(found)).toContain('shift');
+    } finally {
+      s.close();
+    }
+  });
+
+  it('uses the current package name after a rename', async () => {
+    const repo = sampleRepo();
+    await buildIndex(repo.config);
+    writeFileSync(path.join(repo.root, 'packages/utils/package.json'), '{"name":"@sample/renamed"}');
+    await buildIndex(repo.config);
+    const s = await createSearcher(repo.config);
+    try {
+      const [top] = await s.findReusable({ intent: 'humanize duration milliseconds', file: 'packages/utils/src/new.ts' });
+      expect(top).toMatchObject({ name: 'humanizeMs', verdict: 'reuse', importPath: './time' });
+    } finally {
+      s.close();
+    }
   });
 
   describe('fragments', () => {

@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Config } from '../src/config.js';
@@ -103,6 +103,34 @@ describe('allowlisted dependencies', () => {
     await buildIndex(config);
     expect(dependencyUnits(config).map((u) => u.id).sort()).toEqual(['glob#default', 'glob#sync']);
     expect(get(config, 'glob#default')).toMatchObject({ name: 'glob', summary: 'Finds files that match a pattern.' });
+  });
+
+  it('follows re-exports between packages in a pnpm layout', async () => {
+    const { root, config } = repo(
+      {
+        'node_modules/.pnpm/q@1/node_modules/q/package.json': JSON.stringify({ name: 'q', version: '1.0.0', types: 'index.d.ts' }),
+        'node_modules/.pnpm/q@1/node_modules/q/index.d.ts': 'export * from "core";\nexport declare function useQ(key: import("core").Key): string;\n',
+        'node_modules/.pnpm/q@1/node_modules/core/package.json': JSON.stringify({ name: 'core', version: '1.0.0', types: 'index.d.ts' }),
+        'node_modules/.pnpm/q@1/node_modules/core/index.d.ts': 'export interface Key { n: number }\nexport declare function hashKey(k: Key): string;\n',
+      },
+      ['q'],
+    );
+    symlinkSync(path.join(root, 'node_modules/.pnpm/q@1/node_modules/q'), path.join(root, 'node_modules/q'));
+    await buildIndex(config);
+    expect(dependencyUnits(config).map((u) => u.id).sort()).toEqual(['q#hashKey', 'q#useQ']);
+    expect(get(config, 'q#useQ').typeFingerprint).toBe('({number}) -> string');
+  });
+
+  it('finds declarations beside the entry file that exports names', async () => {
+    const { config } = repo(
+      {
+        'node_modules/v/package.json': JSON.stringify({ name: 'v', version: '1.0.0', exports: { '.': './dist/node/index.js' } }),
+        'node_modules/v/dist/node/index.d.ts': 'export declare function build(): void;\n',
+      },
+      ['v'],
+    );
+    await buildIndex(config);
+    expect(dependencyUnits(config).map((u) => u.id)).toEqual(['v#build']);
   });
 
   it('is offered only to packages that declare it', async () => {

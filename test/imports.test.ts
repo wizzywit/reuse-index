@@ -103,6 +103,66 @@ describe('createImportResolver', () => {
     expect(resolve('packages/u/src/secret.ts#s', APP)).toEqual({ importPath: '@m/u', importName: null, reachable: false });
   });
 
+  it.each([
+    ['an object', 'function a() {}\nmodule.exports = { a };', 'a'],
+    ['an object with a new name', 'function a() {}\nmodule.exports = { b: a };', 'b'],
+    ['a property', 'function a() {}\nexports.a = a;', 'a'],
+    ['a module.exports property', 'function a() {}\nmodule.exports.a = a;', 'a'],
+    ['the module itself', 'function a() {}\nmodule.exports = a;', 'default'],
+  ])('reads CommonJS exports: %s', (_name, code, importName) => {
+    const resolve = repo({ ...base, 'packages/u/package.json': { name: '@m/u', main: './index.js' }, 'packages/u/index.js': code });
+    expect(resolve('packages/u/index.js#a', APP)).toEqual({ importPath: '@m/u', importName, reachable: true });
+  });
+
+  it('follows tsconfig path aliases in a barrel', () => {
+    const resolve = repo({
+      ...base,
+      'packages/u/package.json': { name: '@m/u', exports: './src/index.ts' },
+      'packages/u/tsconfig.json': { compilerOptions: { module: 'ESNext', moduleResolution: 'Bundler', paths: { '~/*': ['./src/*'] } } },
+      'packages/u/src/index.ts': 'export * from "~/date";',
+      'packages/u/src/date.ts': 'export const d = () => 1;',
+    });
+    expect(resolve('packages/u/src/date.ts#d', APP)).toEqual({ importPath: '@m/u', importName: 'd', reachable: true });
+  });
+
+  it('gives the benefit of the doubt when a barrel cannot be followed', () => {
+    const resolve = repo({
+      ...base,
+      'packages/u/package.json': { name: '@m/u', exports: './src/index.ts' },
+      'packages/u/src/index.ts': 'export * from "virtual:everything";',
+      'packages/u/src/date.ts': 'export const d = () => 1;',
+    });
+    expect(resolve('packages/u/src/date.ts#d', APP)).toEqual({ importPath: '@m/u', importName: 'd', reachable: true });
+  });
+
+  it('keeps the file extension when the exports pattern has none', () => {
+    const resolve = repo({
+      ...base,
+      'packages/u/package.json': { name: '@m/u', exports: { './*': './*' } },
+      'packages/u/src/button.ts': 'export const b = () => 1;',
+      'packages/v/package.json': { name: '@m/v', exports: { './*': './dist/*' } },
+      'packages/v/src/button.ts': 'export const b = () => 1;',
+    });
+    expect(resolve('packages/u/src/button.ts#b', APP).importPath).toBe('@m/u/src/button.ts');
+    expect(resolve('packages/v/src/button.ts#b', APP).importPath).toBe('@m/v/button.js');
+  });
+
+  it('resolves thousands of units of a package with many subpaths quickly', () => {
+    const files: Record<string, string | object> = { ...base };
+    const exports: Record<string, string> = {};
+    for (let i = 0; i < 200; i++) {
+      files[`packages/u/src/m${i}.ts`] = `export const f${i} = () => ${i};`;
+      exports[`./m${i}`] = `./dist/m${i}.js`;
+    }
+    files['packages/u/package.json'] = { name: '@m/u', exports };
+    const resolve = repo(files);
+    const started = performance.now();
+    for (let round = 0; round < 10; round++) {
+      for (let i = 0; i < 200; i++) expect(resolve(`packages/u/src/m${i}.ts#f${i}`, APP).importPath).toBe(`@m/u/m${i}`);
+    }
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('survives re-export cycles', () => {
     const resolve = repo({
       ...base,

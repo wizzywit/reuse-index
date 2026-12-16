@@ -27,7 +27,18 @@ export interface Searcher {
 const POOL = 20;
 /** Fingerprint matches below this do not enter the pool on their own. */
 const FINGERPRINT_POOL_MIN = 0.5;
+/** Most hits one path looks through; sqlite-vec accepts no more than 4096. */
+const MAX_HITS = 4096;
 const MAX_K = 10;
+
+/** An indexed unit the query may get back. */
+interface Eligible {
+  unit: Unit;
+  target: ImportTarget;
+  verdict: Verdict;
+  /** The whole unit this belongs to; its parts share it. */
+  family: string;
+}
 
 let snippetProject: Project | undefined;
 
@@ -94,6 +105,19 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
   const imports = createImportResolver(config.root, workspace);
   const fingerprints = store.fingerprints();
 
+  const eligibility = (id: string, file: string | undefined): Eligible | null => {
+    const stored = store.get(id);
+    if (!stored || stored.deprecated) return null;
+    const isSource = stored.origin === 'source';
+    const target = isSource ? imports.resolve(stored, file) : dependencyImport(stored);
+    // Both can change without the unit's own file changing.
+    const unit = isSource
+      ? { ...stored, pkg: workspace.packageOf(stored.file).name, exported: stored.exported || target.reachable }
+      : stored;
+    const verdict = verdictFor(unit, file, workspace, target.reachable);
+    return verdict === null ? null : { unit, target, verdict, family: unit.fragment?.parentId ?? id };
+  };
+
   return {
     async findReusable(query) {
       const { text, k } = validate(query);
@@ -103,7 +127,6 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
       const weights = queryFp === null ? weightsWithoutFingerprint(config.weights) : config.weights;
 
       const qv = await embedder.embedQuery(text);
-      const keyword = new Map(store.keywordSearch(text, POOL).map((h) => [h.id, h.score]));
       const fpScores = new Map<string, number>();
       if (queryFp !== null) {
         for (const f of fingerprints) {
@@ -112,25 +135,37 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
         }
       }
 
-      const pool = new Set<string>([
-        ...store.vectorSearch(qv, POOL).map((h) => h.id),
-        ...keyword.keys(),
-        ...[...fpScores].filter(([, s]) => s >= FINGERPRINT_POOL_MIN).map(([id]) => id),
-      ]);
-      const semantic = store.similarities(qv, [...pool]);
+      const eligible = new Map<string, Eligible | null>();
+      const check = (id: string): Eligible | null => {
+        const known = eligible.get(id);
+        if (known !== undefined) return known;
+        const result = eligibility(id, file);
+        eligible.set(id, result);
+        return result;
+      };
+      /** The best hits that can be returned, from POOL different units or as many as there are. */
+      const widen = <T extends { id: string }>(search: (count: number) => T[]): T[] => {
+        for (let count = POOL; ; count *= 4) {
+          const hits = search(Math.min(count, MAX_HITS));
+          const families = new Set<string>();
+          const kept = hits.filter((h) => {
+            const family = check(h.id)?.family;
+            return family !== undefined && (families.has(family) || (families.size < POOL && families.add(family)));
+          });
+          if (families.size >= POOL || hits.length < count || count >= MAX_HITS) return kept;
+        }
+      };
 
-      const eligible = [...pool].flatMap((id) => {
-        const unit = store.get(id);
-        if (!unit || unit.deprecated) return [];
-        const target = unit.origin === 'dependency' ? dependencyImport(unit) : imports.resolve(unit, file);
-        const verdict = verdictFor(unit, file, workspace, target.reachable);
-        return verdict === null ? [] : [{ unit, target, verdict }];
-      });
+      const keyword = new Map(widen((n) => store.keywordSearch(text, n)).map((h) => [h.id, h.score]));
+      const near = widen((n) => store.vectorSearch(qv, n)).map((h) => h.id);
+      const shaped = [...fpScores].filter(([, s]) => s >= FINGERPRINT_POOL_MIN).map(([id]) => id);
+      const pool = [...new Set([...near, ...keyword.keys(), ...shaped])].flatMap((id) => check(id) ?? []);
+      const semantic = store.similarities(qv, pool.map((e) => e.unit.id));
       // Relative to the best hit that can be returned, so a filtered unit does not lower the others.
-      const bestKeyword = Math.max(0, ...eligible.map((e) => keyword.get(e.unit.id) ?? 0));
+      const bestKeyword = pool.reduce((best, e) => Math.max(best, keyword.get(e.unit.id) ?? 0), 0);
 
       const candidates: Candidate[] = [];
-      for (const { unit, target, verdict } of eligible) {
+      for (const { unit, target, verdict } of pool) {
         const { id } = unit;
         const parts: ScoreParts = {
           semantic: Math.max(0, semantic.get(id) ?? 0),

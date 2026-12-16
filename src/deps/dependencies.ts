@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { Node, Project, ts, type Signature, type Symbol as MorphSymbol } from 'ts-morph';
 import { z } from 'zod';
@@ -39,9 +39,10 @@ function installDir(root: string, workspace: Workspace, name: string, declaredAs
 
 function typesEntry(dir: string, manifest: Manifest): string | undefined {
   const main = manifest.exports === undefined ? undefined : subpathsOf(manifest.exports).find(([key]) => key === '.')?.[1];
-  const declared = main === undefined ? [] : targetsOf(main).filter((t) => DECLARATION.test(t));
-  const beside = manifest.main?.replace(/(?:\.([cm]?)js)?$/, '.d.$1ts');
-  return [manifest.types, manifest.typings, ...declared, beside, 'index.d.ts']
+  const entries = main === undefined ? [] : targetsOf(main);
+  const declared = entries.filter((t) => DECLARATION.test(t));
+  const beside = [...entries, manifest.main].flatMap((t) => (t === undefined || DECLARATION.test(t) ? [] : [t.replace(/(?:\.([cm]?)js)?$/, '.d.$1ts')]));
+  return [manifest.types, manifest.typings, ...declared, ...beside, 'index.d.ts']
     .filter((t) => t !== undefined)
     .flatMap((t) => (DECLARATION.test(t) ? [t] : [`${t}.d.ts`, path.join(t, 'index.d.ts')]))
     .map((t) => path.join(dir, t))
@@ -100,7 +101,8 @@ function fingerprintOf(signature: Signature, at: Node): { fingerprint: string; r
 
 /** Exported name and symbol of everything a module offers, with `export =` read as its properties plus the value itself as `default`. */
 function moduleExports(project: Project, typesFile: string): [string, MorphSymbol][] {
-  const file = project.addSourceFileAtPath(typesFile);
+  // The real path, because pnpm puts a package's own dependencies next to where its link points.
+  const file = project.addSourceFileAtPath(realpathSync(typesFile));
   const equals = file.getSymbol()?.getExport('export=');
   const main = equals && (equals.getAliasedSymbol() ?? equals);
   const symbols = main ? main.getTypeAtLocation(file).getProperties() : file.getExportSymbols();
@@ -143,7 +145,7 @@ export function dependencyUnits(root: string, dependency: InstalledDependency): 
       id: `${dependency.name}#${exportName}`,
       name,
       kind: isClass ? 'class' : kindOf(name, returns),
-      file: path.relative(root, declaration.getSourceFile().getFilePath()).split(path.sep).join('/'),
+      file: path.relative(realpathSync(root), declaration.getSourceFile().getFilePath()).split(path.sep).join('/'),
       startLine: declaration.getStartLineNumber(),
       endLine: declaration.getEndLineNumber(),
       exported: true,
