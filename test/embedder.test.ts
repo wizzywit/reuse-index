@@ -71,5 +71,7 @@ describe.runIf(process.env.REUSE_INDEX_E2E === '1')('real model', () => {
     const [h, s] = await e.embedDocuments([documentText(humanize), documentText(slug)]);
     if (!h || !s) throw new Error('missing vectors');
     expect(cosine(q, h)).toBeGreaterThan(cosine(q, s));
+    const [alone] = await e.embedDocuments([documentText(humanize)]);
+    expect(alone).toEqual(h);
   }, 600_000);
 });

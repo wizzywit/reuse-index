@@ -11,17 +11,17 @@ function fakeExtractor(width: number): ExtractorLike & { calls: string[][] } {
     });
     return Promise.resolve({ dims: [texts.length, width], data });
   };
-  return Object.assign(fn, { tokenizer: { padding_side: 'right' }, calls });
+  return Object.assign(fn, { calls });
 }
 
 describe('TransformersEmbedder', () => {
-  it('pads on the left so last-token pooling never lands on padding', () => {
+  it('embeds one text at a time, because the quantized model mixes the texts of a batch', async () => {
     const extractor = fakeExtractor(8);
-    new TransformersEmbedder(extractor, 4);
-    expect(extractor.tokenizer.padding_side).toBe('left');
+    await new TransformersEmbedder(extractor, 4).embedDocuments(['a', 'bb', 'ccc']);
+    expect(extractor.calls).toEqual([['a'], ['bb'], ['ccc']]);
   });
 
-  it('splits batch output into one truncated, normalized vector per text', async () => {
+  it('returns one truncated, normalized vector per text', async () => {
     const extractor = fakeExtractor(8);
     const e = new TransformersEmbedder(extractor, 4);
     const [a, b] = await e.embedDocuments(['x', 'yyy']);
