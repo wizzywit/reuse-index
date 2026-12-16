@@ -17,6 +17,8 @@ const repo = (files: Record<string, string> = {}): string => {
 };
 const read = (root: string, rel: string): string => readFileSync(path.join(root, rel), 'utf8');
 const json = (root: string, rel: string): unknown => JSON.parse(read(root, rel));
+/** Windows has no permission bits. */
+const HAS_MODES = process.platform !== 'win32';
 const SETTINGS = '.claude/settings.local.json';
 
 describe('initRepo', () => {
@@ -95,7 +97,7 @@ describe('initRepo', () => {
     expect(report.next.join('\n')).toMatch(/post-checkout/);
     const merge = read(root, '.git/hooks/post-merge');
     expect(merge.indexOf('reuse-index:start')).toBeLessThan(merge.indexOf('exit 0'));
-    expect(statSync(path.join(root, '.git/hooks/post-merge')).mode & 0o777).toBe(0o644);
+    if (HAS_MODES) expect(statSync(path.join(root, '.git/hooks/post-merge')).mode & 0o777).toBe(0o644);
   });
 
   it('stays out of a shared git hooks folder', () => {
@@ -170,8 +172,9 @@ describe('initRepo', () => {
     expect(readFileSync(hook, 'utf8')).toMatch(/^#!\/bin\/sh\n# reuse-index:start\n[^]*\necho mine\n$/);
     expect(readFileSync(hook, 'utf8').match(/reuse-index:start/g)).toHaveLength(1);
     const checkout = path.join(root, '.git/hooks/post-checkout');
-    expect(statSync(checkout).mode & 0o111).not.toBe(0);
-    expect(() => execFileSync(checkout, { cwd: root, env: { ...process.env, REUSE_INDEX_NO_SPAWN: '1' } })).not.toThrow();
+    if (HAS_MODES) expect(statSync(checkout).mode & 0o111).not.toBe(0);
+    // Git brings its own shell on Windows, which starts hooks the same way.
+    expect(() => execFileSync('sh', [checkout], { cwd: root, env: { ...process.env, REUSE_INDEX_NO_SPAWN: '1' } })).not.toThrow();
   });
 
   it('runs from the command line', async () => {

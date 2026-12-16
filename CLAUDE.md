@@ -39,7 +39,9 @@ Plans: `docs/superpowers/plans/`.
    reaches the 0.85 gate.
    In a trial, a second `slugify` with the same name, signature and purpose scored 0.83, so the default gate let it
    through. Same name plus same fingerprint may deserve its own rule; decide that with the eval.
-2. npm release: `npm run package`, then `npm publish ./package` is the owner's step (README, "Publish a release").
+2. npm release: `.github/workflows/release.yml` publishes from `main` when the version is new. 0.1.0 was
+   published by hand on 2026-12-17. Connecting npmjs.com to the workflow is the owner's step (README, "Connect npm
+   once"). Never raise the version unasked.
    `.claude-plugin/marketplace.json` points at the npm package, because the GitHub repo has no `dist/`. Do not
    publish the root: Claude Code installs a plugin's packages only when package.json and the bundled lockfile list
    the same dependencies, and npm installs development packages that such a lockfile lists.
@@ -49,4 +51,5 @@ Plans: `docs/superpowers/plans/`.
      result, such as `debounce(save)`, are missed
    - extraction of hook clusters whose statements are not adjacent, and of functions inside a function, is left to
      a person
-   - no macOS x64: onnxruntime-node ships no binary for it. Linux, Windows, Cursor, Codex and VS Code are untested
+   - no macOS x64: onnxruntime-node ships no binary for it. CI tests Linux and Windows with the `hash` embedder only;
+     Cursor, Codex and VS Code are untested
