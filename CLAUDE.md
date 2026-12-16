@@ -1,7 +1,7 @@
 # reuse-index — agent notes
 
 Local, reuse-first code index for coding agents (TS/JS/React). Milestones 1 to 6 of the spec
-are implemented except for the agent eval. Spec: https://claude.ai/artifact/VBY2zQzXugJDZtZ3NX5Jm3.
+are implemented; the full agent eval is open. Spec: https://claude.ai/artifact/VBY2zQzXugJDZtZ3NX5Jm3.
 Plans: `docs/superpowers/plans/`.
 
 ## Conventions
@@ -26,12 +26,15 @@ Plans: `docs/superpowers/plans/`.
 - `src/hook.ts` hook script (Node built-ins only, must stay fast) · `src/hooks` edit checks
 - `src/ledger` acknowledgements · `src/refs` callers and tests · `src/refactor` extraction · `src/init.ts`
 - `.claude-plugin/`, `hooks/` Claude Code plugin
-- `eval/` recall@3 runner · `test/fixtures/sample-repo` sample monorepo
+- `eval/` recall@3 runner, `eval/agent` agent eval · `test/fixtures/sample-repo` sample monorepo
 
 ## Next steps (open)
 
-1. Agent eval (spec, "Eval plan"): about 360 Claude sessions, so it needs the owner's go-ahead. Until it has
-   run, `hooks.mode` stays `advise` and the thresholds stay as they are: report, do not tune.
+1. Agent eval (spec, "Eval plan"): the runner is `eval/agent/run.ts`. The pilot (24 sessions, 2026-12-16, results in
+   `eval/agent/results/pilot.jsonl`) showed no difference: 5 of 6 tasks reused in every condition. Do not run the
+   full eval (about 360 sessions, needs the owner's go-ahead) on bulletproof-react: the baseline leaves no room for
+   the 2x target. It needs a larger or messier repo first. Until it has run, `hooks.mode` stays `advise` and the
+   thresholds stay as they are: report, do not tune.
    Recall on a real React app is 0.89 with summaries (target 0.80), 0.78 above the floor; only 1 of 36 hits
    reaches the 0.85 gate.
 2. npm release: `npm publish` is the owner's step. `.claude-plugin/marketplace.json` points at the npm

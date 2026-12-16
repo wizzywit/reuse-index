@@ -7,8 +7,8 @@ name or shape, and write duplicates. `reuse-index` indexes every function, compo
 type by what it does, and answers one question before new code is written: **does something here already
 do this?**
 
-> **Status:** early development. Everything below works, but its effect on agents has not been measured yet
-> (see [Evaluation](#evaluation)). The package is not published to npm, so install it from source.
+> **Status:** early development. Everything below works, but a first pilot with agents showed no effect yet
+> (see [Evaluation](#effect-on-agents)). The package is not published to npm, so install it from source.
 
 ## Contents
 
@@ -304,8 +304,37 @@ through.
 
 ### Effect on agents
 
-Not measured yet. Whether agents reuse more code with these tools, and how often the gate blocks an edit that
-should go through, needs an eval with real agent sessions.
+A pilot found no effect yet. Claude Sonnet got 8 tasks in the React app above, once in each of three setups: alone,
+with the MCP server and the skills, and with the hooks and the gate as well. In 6 tasks the app already has code
+for part of the work; the other 2 are controls that need new code.
+
+| | Alone | Server and skills | With hooks and gate |
+| --- | --- | --- | --- |
+| Tasks that reused the existing code | 5 of 6 | 5 of 6 | 5 of 6 |
+| Sessions that asked the index | – | 3 of 8 | 8 of 8 |
+| Edits blocked | – | – | 0 |
+| Sessions that added type errors or copied code | 0 | 0 | 0 |
+| Median time per task | 14.5 s | 19.8 s | 15.7 s |
+| Cost of all 8 tasks | $0.56 | $0.66 | $0.65 |
+
+Every result was checked against the code by hand. What this does and does not show:
+
+- The app is small and tidy, so Claude finds most existing code by itself. Reusing twice as often, the goal of this
+  project, is not possible when the starting point is 5 of 6. A larger or less tidy repository is needed to see a
+  difference.
+- In the one task where nothing was reused, the index did not return the expected hook either.
+- With one run per task, the differences in time and cost can be chance.
+- Agents had no shell, so extraction was not tested.
+
+The runner and the tasks are in [`eval/agent`](eval/agent) and
+[`eval/tasks.bulletproof-react.json`](eval/tasks.bulletproof-react.json), the results in
+[`eval/agent/results/pilot.jsonl`](eval/agent/results/pilot.jsonl). To run it on an indexed repository:
+
+```sh
+npx tsx eval/agent/run.ts --repo <indexed repo> --tasks <tasks.json> --out <folder>
+```
+
+Each task starts three Claude Code sessions that use your account, with at most $2 per session by default.
 
 ## Development
 
