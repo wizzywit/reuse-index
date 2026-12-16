@@ -14,10 +14,10 @@ Run this in a subagent: the batches hold a lot of source code that the main conv
 1. Save a batch to a temporary file outside the repo and read that file; printed output may be cut off. `remaining` is the number still to do. The command always returns the next units without a summary, so there is no offset.
 
    ```sh
-   reuse-index summaries pending --root <repo> --limit 20 > <batch file>
+   npx reuse-index summaries pending --root <repo> --limit 20 > <batch file>
    ```
 
-   If `reuse-index` is not on the PATH, run `node <reuse-index checkout>/dist/bin.js` instead.
+   In a Claude Code plugin the package is not in the project. Run `node "${CLAUDE_PLUGIN_ROOT}/dist/bin.js"` in place of `npx reuse-index` then.
 
 2. Write a summary for each unit and save them to a second temporary file. Copy `id` and `bodyHash` unchanged.
 
@@ -28,7 +28,7 @@ Run this in a subagent: the batches hold a lot of source code that the main conv
 3. Apply it. Fix rejected entries using the `reason` given, or leave them for the next batch.
 
    ```sh
-   reuse-index summaries apply --root <repo> --input <file>
+   npx reuse-index summaries apply --root <repo> --input <file>
    ```
 
 4. Repeat until `remaining` is 0, or a batch applies nothing.

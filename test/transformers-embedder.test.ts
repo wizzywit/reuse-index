@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TransformersEmbedder, type ExtractorLike } from '../src/embed/transformers-embedder.js';
+import { downloadProgress, modelCacheDir, TransformersEmbedder, type ExtractorLike } from '../src/embed/transformers-embedder.js';
 
 function fakeExtractor(width: number): ExtractorLike & { calls: string[][] } {
   const calls: string[][] = [];
@@ -38,5 +38,30 @@ describe('TransformersEmbedder', () => {
     await e.embedDocuments(['doc']);
     expect(extractor.calls[0]?.[0]).toMatch(/^Instruct: .*\nQuery: format a duration$/s);
     expect(extractor.calls[1]).toEqual(['doc']);
+  });
+});
+
+describe('model files', () => {
+  it('are kept outside node_modules, so reinstalling does not download them again', () => {
+    expect(modelCacheDir({ XDG_CACHE_HOME: '/cache' }, 'linux', '/home/me')).toBe('/cache/reuse-index/models');
+    expect(modelCacheDir({}, 'linux', '/home/me')).toBe('/home/me/.cache/reuse-index/models');
+    expect(modelCacheDir({}, 'darwin', '/Users/me')).toBe('/Users/me/Library/Caches/reuse-index/models');
+    expect(modelCacheDir({ REUSE_INDEX_MODELS: '/models' }, 'darwin', '/Users/me')).toBe('/models');
+  });
+
+  it('report a download in steps of 10%, and nothing when they are already there', () => {
+    const lines: string[] = [];
+    const report = downloadProgress((line) => lines.push(line));
+    const total = 600_000_000;
+    for (let loaded = 0; loaded <= total; loaded += total / 100) report({ status: 'progress_total', loaded, total });
+    expect(lines).toHaveLength(11);
+    expect(lines[0]).toBe('Downloading the embedding model, once per computer (600 MB): 0%');
+    expect(lines.at(-1)).toContain('100%');
+
+    const cached: string[] = [];
+    const again = downloadProgress((line) => cached.push(line));
+    again({ status: 'progress_total', loaded: total, total });
+    again({ status: 'done' });
+    expect(cached).toEqual([]);
   });
 });

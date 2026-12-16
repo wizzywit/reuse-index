@@ -158,6 +158,24 @@ export function humanizeDuration(ms: number, opts?: { short: boolean }): string 
     });
   });
 
+  it('lets code through that already uses the match', async () => {
+    await withService({ hooks: { mode: 'gate' }, gateScore: 0.3 }, async (s, root) => {
+      const body = (call: string): string => TWIN.replace('String(ms) + String(opts)', call);
+      const check = async (text: string): Promise<string> => (await s.check(write(root, 'packages/ui/src/fmt.ts', text))).text;
+      const path = "'@sample/utils/src/time'";
+      expect(await check(TWIN)).toContain('time.ts#humanizeMs');
+      for (const wrapper of [
+        `import { humanizeMs } from ${path};\n${body('humanizeMs(ms, opts)')}`,
+        `import { humanizeMs as base } from ${path};\n${body('base(ms, opts)')}`,
+        `import * as time from ${path};\n${body('time.humanizeMs(ms, opts)')}`,
+      ]) {
+        expect(await check(wrapper)).not.toContain('time.ts#humanizeMs');
+      }
+      // Importing it is not enough.
+      expect(await check(`import { humanizeMs } from ${path};\n${TWIN}`)).toContain('time.ts#humanizeMs');
+    });
+  });
+
   it('shows the same advice once per session', async () => {
     await withService({}, async (s, root) => {
       const input = write(root, 'packages/ui/src/fmt.ts', TWIN);
@@ -194,7 +212,7 @@ describe('service status', () => {
   it('counts files that changed since the last build', async () => {
     const { root, config } = sampleRepo();
     const s = createService(config);
-    expect(s.status()).toEqual({ indexed: false, hint: 'run reuse-index build' });
+    expect(s.status()).toEqual({ indexed: false, hint: 'run npx reuse-index build' });
     await s.reindex();
     expect(s.status()).toMatchObject({ indexed: true, staleFiles: 0 });
     writeFileSync(path.join(root, 'packages/utils/src/strings.ts'), 'export const a = () => 1;\n');

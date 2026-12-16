@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**', 'test/fixtures/**', '.reuse-index/**', '.superpowers/**'] },
+  { ignores: ['dist/**', 'package/**', 'node_modules/**', 'test/fixtures/**', '.reuse-index/**', '.superpowers/**'] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {

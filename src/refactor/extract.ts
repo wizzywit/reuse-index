@@ -106,6 +106,10 @@ export function extractFragment(config: Config, id: string, options: ExtractOpti
     const unit = store.get(id);
     if (!unit) throw new ExtractError(`no unit with id ${id}`);
     if (!unit.fragment) throw new ExtractError(`${id} is a whole unit; import it instead`);
+    if (unit.fragment.shape === 'function') {
+      const uses = unit.fragment.freeVars.length > 0 ? `, and pass it ${unit.fragment.freeVars.join(', ')}` : '';
+      throw new ExtractError(`this is a function already: move "${id.slice(id.lastIndexOf('>') + 1)}" to the top level by hand${uses}`);
+    }
     const parent = store.get(unit.fragment.parentId);
     if (!parent) throw new ExtractError(`no unit with id ${unit.fragment.parentId}`);
 

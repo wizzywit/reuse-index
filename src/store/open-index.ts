@@ -3,7 +3,7 @@ import { openStore, storeExists, StoreMismatchError, type Store } from './store.
 
 export class IndexMissingError extends Error {
   constructor(indexDir: string, reason?: string) {
-    super(reason ?? `no index at ${indexDir}: run reuse-index build`);
+    super(reason ?? `no index at ${indexDir}: run npx reuse-index build`);
     this.name = 'IndexMissingError';
   }
 }

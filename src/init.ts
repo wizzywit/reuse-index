@@ -8,7 +8,12 @@ export interface InitOptions {
   packageDir: string;
   /** Also refresh the index after checkouts and merges. */
   gitHooks?: boolean;
+  /** Agents to set up even when the repo has no folder for them yet. */
+  agents?: readonly OtherAgent[];
 }
+
+/** Agents with a server file of their own. Claude Code and VS Code share `.mcp.json`. */
+export type OtherAgent = 'cursor' | 'codex';
 
 export interface InitReport {
   /** Files written, relative to the repo; empty when everything was in place. */
@@ -87,6 +92,10 @@ function ownHooksDir(root: string): string | undefined {
 
 /** Sets a repo up for Claude Code and other agents. Keeps what is there, and can be run again at any time. */
 export function initRepo(root: string, options: InitOptions): InitReport {
+  // npx deletes that folder at some point, and the hooks with it.
+  if (/[\\/]_npx[\\/]/.test(options.packageDir)) {
+    throw new InitError('Install reuse-index in this project first: npm install --save-dev reuse-index\nThen run npx reuse-index init again.');
+  }
   const real = (p: string): string => (existsSync(p) ? realpathSync(p) : p);
   // A dependency of the repo is at the same place for everyone, so its setup can be shared.
   const isShared = real(options.packageDir) === real(path.join(root, 'node_modules/reuse-index'));
@@ -131,14 +140,34 @@ export function initRepo(root: string, options: InitOptions): InitReport {
 
   const next: string[] = [];
   if (isShared) {
+    next.push('Start Claude Code in this folder and approve the reuse-index server when it asks.');
+    next.push('Commit the files above, so your team gets the same setup.');
     const mcp = readJson(root, '.mcp.json', mcpSchema);
     const server = { command: 'node', args: ['node_modules/reuse-index/dist/bin.js', 'mcp', '--root', '.'] };
     const withServer = { ...mcp, mcpServers: { ...mcp.mcpServers, 'reuse-index': server } };
     if (JSON.stringify(withServer) !== JSON.stringify(mcp)) files.set('.mcp.json', `${JSON.stringify(withServer, null, 2)}\n`);
+
+    const uses = (agent: OtherAgent): boolean => options.agents?.includes(agent) === true || existsSync(path.join(root, `.${agent}`));
+    if (uses('cursor')) {
+      const cursor = readJson(root, '.cursor/mcp.json', mcpSchema);
+      const forCursor = { command: 'node', args: ['${workspaceFolder}/node_modules/reuse-index/dist/bin.js', 'mcp', '--root', '${workspaceFolder}'] };
+      const withCursor = { ...cursor, mcpServers: { ...cursor.mcpServers, 'reuse-index': forCursor } };
+      if (JSON.stringify(withCursor) !== JSON.stringify(cursor)) files.set('.cursor/mcp.json', `${JSON.stringify(withCursor, null, 2)}\n`);
+    }
+    if (uses('codex')) {
+      const rel = '.codex/config.toml';
+      const toml = current(rel);
+      const table = '[mcp_servers.reuse-index]';
+      // A table of that name outside our section is the user's, and TOML allows only one.
+      if (toml.includes(`# ${START}`) || !toml.includes(table)) {
+        const body = `${table}\ncommand = "node"\nargs = ${JSON.stringify(server.args).replaceAll(',', ', ')}`;
+        files.set(rel, withBlock(rel, toml, body, [`# ${START}`, `# ${END}`], (b) => atEnd(toml, b)));
+      }
+    }
   } else {
-    next.push(`Add the MCP server: claude mcp add reuse-index -- node "${options.packageDir}/dist/bin.js" mcp --root .`);
+    next.push(`Add the server to Claude Code: claude mcp add reuse-index -- node "${options.packageDir}/dist/bin.js" mcp --root .`);
+    if (options.agents?.length) next.push(`Add the same command as an MCP server in ${options.agents.join(' and ')}: node "${options.packageDir}/dist/bin.js" mcp --root .`);
   }
-  next.push('Build the index: it also happens by itself when the next Claude Code session starts.');
 
   const agents = current('AGENTS.md');
   files.set('AGENTS.md', withBlock('AGENTS.md', agents, AGENTS, [`<!-- ${START} -->`, `<!-- ${END} -->`], (b) => atEnd(agents, b)));

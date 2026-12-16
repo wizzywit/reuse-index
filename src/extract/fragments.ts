@@ -42,6 +42,18 @@ const BRANCHES = new Set([
   SyntaxKind.QuestionQuestionToken,
 ]);
 
+/** Statements that hold other statements. */
+const BLOCKS = new Set([
+  SyntaxKind.IfStatement,
+  SyntaxKind.ForStatement,
+  SyntaxKind.ForInStatement,
+  SyntaxKind.ForOfStatement,
+  SyntaxKind.WhileStatement,
+  SyntaxKind.DoStatement,
+  SyntaxKind.SwitchStatement,
+  SyntaxKind.TryStatement,
+]);
+
 /** Cyclomatic complexity, nested functions included. */
 function complexity(fn: Node): number {
   return 1 + fn.getDescendants().filter((n) => BRANCHES.has(n.getKind())).length;
@@ -83,6 +95,34 @@ function statementGroups(statements: readonly Statement[]): Statement[][] {
     previous = s;
   }
   return groups;
+}
+
+const usesAnyOf = (node: Node, statement: Statement, refs: readonly VariableRef[]): boolean =>
+  refs.some((r) => r.id.getFirstAncestor((a) => a === node) && r.declaration.getFirstAncestor((a) => a === statement));
+
+/** Splits statements without blank lines at their comments, or else around each block and the variables it starts from. */
+function denseGroups(statements: readonly Statement[], refs: readonly VariableRef[]): Statement[][] {
+  const work = statements.filter((s) => !Node.isReturnStatement(s));
+  const commented: Statement[][] = [];
+  for (const s of work) {
+    const current = commented.at(-1);
+    if (current && leadingComment(s) === '') current.push(s);
+    else commented.push([s]);
+  }
+  if (commented.length > 1) return commented;
+
+  let free = 0;
+  return work.flatMap((s, end) => {
+    if (!BLOCKS.has(s.getKind())) return [];
+    let start = end;
+    for (let i = end - 1; i >= free; i--) {
+      const before = work[i];
+      if (!before || !Node.isVariableStatement(before) || !work.slice(start, end + 1).some((n) => usesAnyOf(n, before, refs))) break;
+      start = i;
+    }
+    free = end + 1;
+    return [work.slice(start, end + 1)];
+  });
 }
 
 /** Hook statements connected through the variables they declare and use. */
@@ -196,29 +236,99 @@ function fragment(nodes: readonly Node[], shape: FragmentShape, fn: FunctionLike
   };
 }
 
-/** The parts of a large unit that could stand on their own; none when it is below both limits. */
+/** A named function inside another one, with the statement that declares it. */
+interface NestedFunction {
+  name: string;
+  outer: Node;
+  fn: FunctionLike;
+}
+
+function nestedFunctions(fn: FunctionLike): NestedFunction[] {
+  return fn.getDescendants().flatMap((n): NestedFunction[] => {
+    if (Node.isFunctionDeclaration(n)) {
+      const name = n.getName();
+      return name === undefined ? [] : [{ name, outer: n, fn: n }];
+    }
+    if (!Node.isVariableDeclaration(n)) return [];
+    const init = n.getInitializer();
+    if (!Node.isArrowFunction(init) && !Node.isFunctionExpression(init)) return [];
+    const statement = n.getVariableStatement();
+    return [{ name: n.getName(), outer: statement?.getDeclarations().length === 1 ? statement : n, fn: init }];
+  });
+}
+
+/**
+ * A function inside the unit. One that uses nothing of the unit can move as it is. Otherwise it needs to do some
+ * work, because components are full of one-line handlers that mean nothing anywhere else.
+ */
+function nestedFragment({ name, outer, fn }: NestedFunction, refs: readonly VariableRef[], parent: Parent): Parent | undefined {
+  const facts = scopeFacts([outer], refs);
+  const body = fn.getBody();
+  const canMove = facts.free.length === 0 && !facts.usesThis && fn.getParameters().length > 0;
+  if (!canMove && (!Node.isBlock(body) || body.getStatements().reduce((n, s) => n + countStatements(s), 0) < MIN_STATEMENTS)) return undefined;
+
+  const params = fn.getParameters().map((p) => {
+    const optional = p.isOptional();
+    return { type: normalizeType(p.getType(), 0, { dropUndefined: optional }), optional };
+  });
+  const code = outer.getText();
+  const header = body ? fn.getText().slice(0, body.getStart() - fn.getStart()).replace(/\s*=>\s*$/, '').trim() : fn.getText();
+  const summary = leadingComment(outer);
+  return {
+    ...parent,
+    id: `${parent.id}>${name}`,
+    name: `${parent.name} > ${name}`,
+    kind: 'fragment',
+    startLine: outer.getStartLineNumber(),
+    endLine: outer.getEndLineNumber(),
+    signature: Node.isFunctionDeclaration(fn) ? header : `const ${name} = ${header}`,
+    typeFingerprint: typeFingerprint(params, normalizeType(fn.getReturnType())),
+    summary,
+    summarySource: isTrivialSummary(summary, name) ? 'none' : 'comment',
+    code,
+    bodyHash: bodyHash(code),
+    reactShape: null,
+    fragment: {
+      parentId: parent.id,
+      shape: 'function',
+      freeVars: facts.free.map((r) => r.id.getText()),
+      writesOuter: facts.writesOuter,
+      usesThis: facts.usesThis,
+    },
+  };
+}
+
+/** The parts of a unit that could stand on their own: the functions in it and, above either limit, its blocks. */
 export function splitUnit(fn: FunctionLike, parent: Parent, limits: FragmentLimits): Parent[] {
-  if (parent.endLine - parent.startLine + 1 < limits.minLines && complexity(fn) < limits.minComplexity) return [];
   const body = fn.getBody();
   if (!body) return [];
+  const nested = nestedFunctions(fn);
+  const isLarge = parent.endLine - parent.startLine + 1 >= limits.minLines || complexity(fn) >= limits.minComplexity;
+  if (nested.length === 0 && !isLarge) return [];
 
   const refs = variableRefs(fn);
+  const parts = nested.flatMap((n) => nestedFragment(n, refs, parent) ?? []);
+  if (isLarge) parts.push(...blocks(fn, body, refs, parent));
+  // Nested elements can share a line range; the outermost comes first and wins.
+  const seen = new Set<string>();
+  return parts.filter((p) => !seen.has(p.id) && seen.add(p.id));
+}
+
+function blocks(fn: FunctionLike, body: Node, refs: readonly VariableRef[], parent: Parent): Parent[] {
   const statements = Node.isBlock(body) ? body.getStatements() : [];
   const work = statements.filter((s) => !Node.isReturnStatement(s));
   // A part that holds all the work is the unit itself.
   const isPart = (nodes: readonly Statement[]): boolean => !work.every((s) => nodes.includes(s));
 
   const groups = statementGroups(statements)
+    .flatMap((g) => (isPart(g) ? [g] : denseGroups(g, refs)))
     .filter((g) => g.some((s) => !Node.isReturnStatement(s)) && isPart(g))
     .filter((g) => g.reduce((n, s) => n + countStatements(s), 0) >= MIN_STATEMENTS);
-  const parts = [
+  return [
     ...groups.map((nodes) => fragment(nodes, 'statements', fn, refs, parent)),
     ...hookClusters(statements, refs)
       .filter((c) => parent.kind !== 'hook' || isPart(c))
       .map((nodes) => fragment(nodes, 'hooks', fn, refs, parent)),
     ...jsxSubtrees(fn).map((node) => fragment([node], 'jsx', fn, refs, parent)),
   ];
-  // Nested elements can share a line range; the outermost comes first and wins.
-  const seen = new Set<string>();
-  return parts.filter((p) => !seen.has(p.id) && seen.add(p.id));
 }

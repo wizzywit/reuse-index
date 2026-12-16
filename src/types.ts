@@ -2,8 +2,8 @@ import type { ReactShape } from './extract/react-shape.js';
 
 export type UnitKind = 'function' | 'component' | 'hook' | 'type' | 'class' | 'method' | 'fragment';
 
-/** `statements`: a block of logic. `hooks`: a candidate custom hook. `jsx`: a candidate sub-component. */
-export type FragmentShape = 'statements' | 'hooks' | 'jsx';
+/** `statements`: a block of logic. `hooks`: a candidate custom hook. `jsx`: a candidate sub-component. `function`: a named function inside another one. */
+export type FragmentShape = 'statements' | 'hooks' | 'jsx' | 'function';
 
 /** What extracting a part of a larger unit would involve. */
 export interface FragmentInfo {

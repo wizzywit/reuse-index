@@ -75,7 +75,7 @@ const unitSchema = z.object({
   fragment: z
     .object({
       parentId: z.string(),
-      shape: z.enum(['statements', 'hooks', 'jsx']),
+      shape: z.enum(['statements', 'hooks', 'jsx', 'function']),
       freeVars: z.array(z.string()),
       writesOuter: z.boolean(),
       usesThis: z.boolean(),
@@ -107,7 +107,7 @@ export class StoreMismatchError extends Error {}
 /** Built by another version, model or fragment setting. */
 export class StoreOutdatedError extends StoreMismatchError {
   constructor() {
-    super('index was built by another version or with other settings: run reuse-index build');
+    super('index was built by another version or with other settings: run npx reuse-index build');
     this.name = 'StoreOutdatedError';
   }
 }
@@ -117,7 +117,7 @@ export class StoreDimsMismatchError extends StoreMismatchError {
     readonly storedDims: number,
     readonly configDims: number,
   ) {
-    super(`index was built with ${storedDims} dims but the config says ${configDims}: run reuse-index build`);
+    super(`index was built with ${storedDims} dims but the config says ${configDims}: run npx reuse-index build`);
     this.name = 'StoreDimsMismatchError';
   }
 }

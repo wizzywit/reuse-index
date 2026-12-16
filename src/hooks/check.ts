@@ -1,7 +1,7 @@
 import type { Config } from '../config.js';
 import { splitIdentifiers } from '../text.js';
 import type { Candidate, Query } from '../types.js';
-import { declaredNames, newDeclarations, type FileEdit, type NewDeclaration } from './declarations.js';
+import { declaredNames, newDeclarations, usesCandidate, type FileEdit, type NewDeclaration } from './declarations.js';
 import { renderAdvice, renderBlock, type Match } from './render.js';
 
 export interface CheckResult {
@@ -54,7 +54,9 @@ export async function checkEdit(edit: FileEdit, config: Config, deps: CheckDeps)
   const matches: Match[] = [];
   for (const declaration of declarations) {
     const found = await deps.find({ intent: declaration.name, code: declaration.code, file: edit.file }, lookupText(declaration));
-    for (const candidate of found) if (isOther(candidate, declaration, edit, declared)) matches.push({ declaration, candidate });
+    for (const candidate of found) {
+      if (isOther(candidate, declaration, edit, declared) && !usesCandidate(edit, declaration, candidate)) matches.push({ declaration, candidate });
+    }
   }
   matches.sort((a, b) => b.candidate.score - a.candidate.score);
   if (matches.length === 0) return SILENT;

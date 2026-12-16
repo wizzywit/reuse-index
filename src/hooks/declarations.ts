@@ -4,7 +4,8 @@ import { Project, ts } from 'ts-morph';
 import { z } from 'zod';
 import { extractUnits, type ExtractedUnit } from '../extract/units.js';
 import { repoRelative } from '../root.js';
-import type { UnitKind } from '../types.js';
+import { importsIn, topLevelName } from '../scope/imports.js';
+import type { Candidate, UnitKind } from '../types.js';
 
 /** What an edit would turn a file into. `before` is empty for a new file. */
 export interface FileEdit {
@@ -158,4 +159,17 @@ export function newDeclarations({ file, before, after }: FileEdit): NewDeclarati
 /** Names the file declares at the top level after the edit. */
 export function declaredNames({ file, after }: FileEdit): Set<string> {
   return new Set(topLevel(file, after).keys());
+}
+
+/** Whether a new declaration already uses a unit, such as a wrapper around it. */
+export function usesCandidate({ file, after }: FileEdit, { code }: NewDeclaration, c: Candidate): boolean {
+  const last = (specifier: string): string => path.posix.basename(specifier).replace(/\.[cm]?[jt]sx?$/, '');
+  const names = c.file === file ? [topLevelName(c.id)] : [];
+  for (const [local, { specifier, name }] of importsIn(ts.createSourceFile(file, after, ts.ScriptTarget.Latest))) {
+    if (c.importName === null) continue;
+    if (name === '*') names.push(`${local}.${c.importName}`);
+    // Every module can have a default export, so that name alone says nothing.
+    else if (name === c.importName && (name !== 'default' || last(specifier) === last(c.importPath))) names.push(local);
+  }
+  return names.some((n) => new RegExp(`(?<![\\w$.])${n.replace(/[$.]/g, '\\$&')}(?![\\w$])`).test(code));
 }

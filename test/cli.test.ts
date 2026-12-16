@@ -41,6 +41,25 @@ describe('cli', () => {
     expect(result).toHaveProperty([0, 'name'], 'humanizeMs');
   });
 
+  it('query takes the intent as plain words', async () => {
+    const { root } = sampleRepo();
+    await runCli(['build', '--root', root], () => undefined);
+    const q = capture();
+    expect(await runCli(['query', 'humanize duration', 'milliseconds', '--root', root], q.out)).toBe(0);
+    expect(JSON.parse(q.text())).toHaveProperty([0, 'name'], 'humanizeMs');
+  });
+
+  it('answers --help and --version', async () => {
+    for (const args of [['--help'], ['help'], []]) {
+      const c = capture();
+      expect(await runCli(args, c.out)).toBe(0);
+      expect(c.text()).toContain('npx reuse-index init');
+    }
+    const v = capture();
+    expect(await runCli(['--version'], v.out)).toBe(0);
+    expect(v.text()).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
   it('query without intent or code exits 2 with the validation message', async () => {
     const { root } = sampleRepo();
     await runCli(['build', '--root', root], () => undefined);

@@ -114,6 +114,13 @@ describe('extractFragment', () => {
     }
   });
 
+  it('leaves moving a function out of another one to a person', async () => {
+    const { config, text } = await repo('export function outer(a: string): string {\n  const tidy = (s: string): string => s.trim();\n  return tidy(a);\n}\n');
+    const before = text();
+    expect(() => extractFragment(config, `${REL}#outer>tidy`, { name: 'tidyText', apply: true })).toThrow(/move "tidy" to the top level by hand/);
+    expect(text()).toBe(before);
+  });
+
   it('runs from the command line', async () => {
     const { root, text } = await repo();
     const lines: string[] = [];

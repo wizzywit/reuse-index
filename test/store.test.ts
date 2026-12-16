@@ -180,7 +180,7 @@ describe('store', () => {
     open = [];
     openStore(dir, 4, { buildKey: 'model-a' }).close();
     expect(() => openStore(dir, 4, { mode: 'read', buildKey: 'model-b' })).toThrow(StoreOutdatedError);
-    expect(() => openStore(dir, 4, { mode: 'read', buildKey: 'model-b' })).toThrow(/run reuse-index build/);
+    expect(() => openStore(dir, 4, { mode: 'read', buildKey: 'model-b' })).toThrow(/run npx reuse-index build/);
     openStore(dir, 4, { mode: 'read', buildKey: 'model-a' }).close();
   });
 
