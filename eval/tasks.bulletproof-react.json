@@ -1,0 +1,50 @@
+[
+  {
+    "id": "collapsible-list",
+    "kind": "reuse",
+    "prompt": "On the dashboard page, the list of what you can do in this application takes up too much space. Hide it at first and add a button that shows and hides it.",
+    "expected": ["src/hooks/use-disclosure.ts#useDisclosure"]
+  },
+  {
+    "id": "member-since",
+    "kind": "reuse",
+    "prompt": "On the profile page, add a row that says when the account was created, written so that a person can read it. The user object has the creation time as a timestamp.",
+    "expected": ["src/utils/format.ts#formatDate"]
+  },
+  {
+    "id": "delete-account",
+    "kind": "reuse",
+    "prompt": "On the profile page, add a section at the bottom where people can delete their own account. Ask them to confirm before anything is deleted. The existing request for deleting a user can be used for it.",
+    "expected": ["src/components/ui/dialog/confirmation-dialog/confirmation-dialog.tsx#ConfirmationDialog"]
+  },
+  {
+    "id": "contact-support",
+    "kind": "reuse",
+    "prompt": "On the dashboard page, add a Contact support button. It opens a panel that slides in from the side with a subject and a message. Sending it posts both to /support, and the panel closes by itself once that worked.",
+    "expected": ["src/components/ui/form/form-drawer.tsx#FormDrawer"]
+  },
+  {
+    "id": "formatted-bio",
+    "kind": "reuse",
+    "prompt": "People write their bio in markdown, but the profile page shows it as raw text. Show it with its formatting, and make sure nobody can inject a script through it.",
+    "expected": ["src/components/ui/md-preview/md-preview.tsx#MDPreview"]
+  },
+  {
+    "id": "admin-card",
+    "kind": "reuse",
+    "prompt": "On the dashboard page, add a card titled Administration with a link to the users page. Only administrators may see the card.",
+    "expected": ["src/lib/authorization.tsx#Authorization", "src/lib/authorization.tsx#useAuthorization"]
+  },
+  {
+    "id": "reading-time",
+    "kind": "control",
+    "prompt": "On the page of a single discussion, show next to the author how many minutes it takes to read the text, at 200 words per minute and at least 1 minute.",
+    "expected": []
+  },
+  {
+    "id": "unsaved-warning",
+    "kind": "control",
+    "prompt": "When someone has started to write a comment and closes or reloads the browser tab, the browser should warn them that the text will be lost. Build it so that other forms can use it later.",
+    "expected": []
+  }
+]
