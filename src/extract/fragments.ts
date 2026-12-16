@@ -46,9 +46,14 @@ function complexity(fn: Node): number {
   return 1 + fn.getDescendants().filter((n) => BRANCHES.has(n.getKind())).length;
 }
 
+/** Statements in a node. A body without braces belongs to its statement, so a guard clause counts once. */
 function countStatements(node: Node): number {
-  const own = Node.isStatement(node) && !Node.isBlock(node) ? 1 : 0;
-  return own + node.getDescendants().filter((n) => Node.isStatement(n) && !Node.isBlock(n)).length;
+  const counts = (n: Node): boolean => {
+    if (!Node.isStatement(n) || Node.isBlock(n)) return false;
+    const parent = n.getParent();
+    return n === node || !Node.isStatement(parent) || Node.isBlock(parent);
+  };
+  return [node, ...node.getDescendants()].filter(counts).length;
 }
 
 function isHookCall(node: Node | undefined): boolean {
@@ -117,8 +122,11 @@ function leadingComment(node: Node): string {
   return /^(?:eslint|@ts-|prettier|biome|istanbul|v8 |c8 |#region)/.test(text) ? '' : text;
 }
 
+/** `import("./row").Row` → `Row`. */
+const withoutModulePaths = (type: string): string => type.replace(/import\("[^"]*"\)\./g, '');
+
 function typeText(ref: VariableRef): string {
-  const text = ref.declaration.getType().getText(ref.id);
+  const text = withoutModulePaths(ref.declaration.getType().getText(ref.id));
   return text.length > MAX_TYPE_TEXT ? `${text.slice(0, MAX_TYPE_TEXT)}…` : text;
 }
 
@@ -156,7 +164,7 @@ function fragment(nodes: readonly Node[], shape: FragmentShape, fn: FunctionLike
     returnText = `{ ${facts.results.map((r) => `${r.id.getText()}: ${typeText(r)}`).join('; ')} }`;
   } else if (returnsFromParent(nodes, fn)) {
     returns = normalizeType(fn.getReturnType());
-    returnText = fn.getReturnType().getText(fn);
+    returnText = withoutModulePaths(fn.getReturnType().getText(fn));
   }
   // Props are one object, as they are in a component's own fingerprint.
   const types = shape === 'jsx' && inputs.length > 0 ? [`{${inputs.sort().join(', ')}}`] : inputs;

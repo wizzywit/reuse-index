@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bodyHash } from '../src/extract/hash.js';
 import { extractUnits } from '../src/extract/units.js';
-import { FIXTURE, fixtureFile } from './helpers/project.js';
+import { FIXTURE, fixtureFile, memoryFile } from './helpers/project.js';
 
 const unitsOf = (rel: string) => extractUnits(fixtureFile(rel), FIXTURE);
 const byName = (rel: string, name: string) => {
@@ -46,6 +46,18 @@ describe('extractUnits', () => {
     expect(units.find((u) => u.id.endsWith('#ReportStore.add'))?.kind).toBe('method');
     expect(units.find((u) => u.name === 'ReportRow')?.kind).toBe('type');
     expect(units.find((u) => u.name === 'ReportPage')?.kind).toBe('component');
+  });
+});
+
+describe('recursive types', () => {
+  it('extracts a unit whose parameter type contains itself through arrays and unions', () => {
+    const units = extractUnits(
+      memoryFile(
+        'type Json = string | null | Json[] | [Json] | { [k: string]: Json };\nexport function walk(j: Json): number { return j === null ? 0 : 1; }',
+      ),
+      '/',
+    );
+    expect(units.find((u) => u.name === 'walk')?.typeFingerprint).toMatch(/^\(.+\) -> number$/);
   });
 });
 

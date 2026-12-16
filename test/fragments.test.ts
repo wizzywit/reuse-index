@@ -88,6 +88,25 @@ describe('statement groups', () => {
     expect(split(`export function f(a: number) {\n  const b = a;\n\n  const c = b;\n  const d = c;\n\n  return d;\n}`)).toHaveLength(0);
   });
 
+  it('counts a guard clause as one statement', () => {
+    expect(
+      split(`export function f(a: number) {
+  if (a > 1) return 1;
+  const b = a;
+  if (b > 2) return 2;
+
+  const c = b;
+
+  return c;
+}`),
+    ).toHaveLength(0);
+  });
+
+  it('shows type names without their module path', () => {
+    const f = only(split(NORMALIZER.replace('rows: string[],', 'rows: import("./row").Row[],')));
+    expect(f.signature).not.toContain('import(');
+  });
+
   it('leaves tool directives out of the summary', () => {
     const f = only(split(NORMALIZER.replace('// Removes duplicate rows, ignoring case.', '// eslint-disable-next-line no-x')));
     expect(f.summary).toBe('');
