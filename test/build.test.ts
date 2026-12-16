@@ -1,0 +1,80 @@
+import { rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { buildIndex } from '../src/index/build.js';
+import { openStore } from '../src/store/store.js';
+import { sampleRepo } from './helpers/repo.js';
+
+const unit = (root: string, dims: number, id: string) => {
+  const store = openStore(path.join(root, '.reuse-index'), dims);
+  try {
+    return store.get(id);
+  } finally {
+    store.close();
+  }
+};
+
+describe('buildIndex', () => {
+  it('indexes the repo on first build with package and import path', async () => {
+    const { root, config } = sampleRepo();
+    const report = await buildIndex(config);
+    expect(report.unitsWritten).toBeGreaterThan(0);
+    const h = unit(root, 64, 'packages/utils/src/time.ts#humanizeMs');
+    expect(h?.pkg).toBe('@sample/utils');
+    expect(h?.importPath).toBe('@sample/utils/src/time');
+    expect(unit(root, 64, 'packages/ui/src/Avatar.tsx#Avatar')?.kind).toBe('component');
+    expect(unit(root, 64, 'packages/ui/src/useToggle.ts#useToggle')?.kind).toBe('hook');
+    expect(unit(root, 64, 'apps/web/src/pages/Report.tsx#ReportPage')).toBeDefined();
+    expect(unit(root, 64, 'packages/utils/src/time.test.ts#check')).toBeUndefined();
+  });
+
+  it('build survives a broken file', async () => {
+    const { root, config } = sampleRepo();
+    const report = await buildIndex(config);
+    expect(report.errors.map((e) => e.file)).toContain('apps/web/src/broken.ts');
+    expect(unit(root, 64, 'apps/web/src/pages/Report.tsx#ReportPage')).toBeDefined();
+  });
+
+  it('second build is a no-op', async () => {
+    const { config } = sampleRepo();
+    await buildIndex(config);
+    const again = await buildIndex(config);
+    expect(again.filesChanged).toBe(0);
+    expect(again.unitsWritten).toBe(0);
+  });
+
+  it('re-embeds only changed files', async () => {
+    const { root, config } = sampleRepo();
+    await buildIndex(config);
+    appendFileSync(path.join(root, 'packages/utils/src/strings.ts'), '\nexport const upper = (s: string): string => s.toUpperCase();\n');
+    const report = await buildIndex(config);
+    expect(report.filesChanged).toBe(1);
+    expect(unit(root, 64, 'packages/utils/src/strings.ts#upper')).toBeDefined();
+  });
+
+  it('removes units of deleted files', async () => {
+    const { root, config } = sampleRepo();
+    await buildIndex(config);
+    rmSync(path.join(root, 'packages/ui/src/useToggle.ts'));
+    const report = await buildIndex(config);
+    expect(report.filesRemoved).toBe(1);
+    expect(unit(root, 64, 'packages/ui/src/useToggle.ts#useToggle')).toBeUndefined();
+  });
+
+  it('keeps previous units of a file that becomes broken', async () => {
+    const { root, config } = sampleRepo();
+    await buildIndex(config);
+    writeFileSync(path.join(root, 'packages/utils/src/time.ts'), 'export function humanizeMs(');
+    const report = await buildIndex(config);
+    expect(report.errors.map((e) => e.file)).toContain('packages/utils/src/time.ts');
+    expect(unit(root, 64, 'packages/utils/src/time.ts#humanizeMs')).toBeDefined();
+  });
+
+  it('scans only the given paths', async () => {
+    const { config } = sampleRepo();
+    await buildIndex(config);
+    const report = await buildIndex(config, { paths: ['packages/utils/src/time.ts'] });
+    expect(report.filesScanned).toBe(1);
+    expect(report.filesRemoved).toBe(0);
+  });
+});

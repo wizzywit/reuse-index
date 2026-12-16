@@ -4,7 +4,7 @@
   "description": "Reuse-first semantic code index for coding agents (TS/JS/React)",
   "type": "module",
   "bin": {
-    "reuse-index": "dist/cli.js"
+    "reuse-index": "dist/bin.js"
   },
   "engines": {
     "node": ">=22"
