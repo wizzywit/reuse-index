@@ -23,6 +23,8 @@ export interface RecallMiss {
 export interface RecallResult {
   total: number;
   hits: number;
+  /** Hits where the result was a part of the expected unit. */
+  hitsByFragment: number;
   /** Share of queries whose expected unit is in the top 3, ignoring the score floor. */
   recallAt3: number;
   /** Same, but counting a hit only if it also clears the configured floor. */
@@ -46,6 +48,7 @@ export async function runRecall(
   try {
     let hits = 0;
     let aboveFloor = 0;
+    let hitsByFragment = 0;
     const misses: RecallMiss[] = [];
     for (const q of queries) {
       const top = await searcher.findReusable({
@@ -54,9 +57,10 @@ export async function runRecall(
         ...(q.file !== undefined && { file: q.file }),
         k: 3,
       });
-      const hit = top.find((c) => c.id === q.expected);
+      const hit = top.find((c) => (c.fragment?.parentId ?? c.id) === q.expected);
       if (hit) {
         hits++;
+        if (hit.fragment) hitsByFragment++;
         if (hit.score >= config.floorScore) aboveFloor++;
       } else {
         misses.push({ query: q.intent ?? q.code ?? '', expected: q.expected, got: top.map((c) => c.id) });
@@ -66,6 +70,7 @@ export async function runRecall(
     return {
       total,
       hits,
+      hitsByFragment,
       recallAt3: total === 0 ? 0 : hits / total,
       recallAt3AboveFloor: total === 0 ? 0 : aboveFloor / total,
       misses,

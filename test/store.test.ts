@@ -1,8 +1,9 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openStore, storeExists, StoreDimsMismatchError, type Store } from '../src/store/store.js';
+import { openStore, storeExists, StoreDimsMismatchError, StoreOutdatedError, type Store } from '../src/store/store.js';
 import { makeUnit, vec } from './helpers/units.js';
 
 const a = makeUnit({
@@ -89,10 +90,12 @@ describe('store', () => {
   it('reports stats and existence', () => {
     const { dir, store } = fresh();
     seed(store);
+    store.upsert({ ...a, summarySource: 'jsdoc' }, vec(1, 0, 0, 0));
+    store.upsert({ ...b, summarySource: 'jsdoc' }, vec(0, 1, 0, 0));
     store.setFileHash(a.file, 'x');
     store.setFileHash(b.file, 'y');
     store.setMeta('builtAt', '2026-12-16T00:00:00Z');
-    expect(store.stats()).toEqual({ units: 3, files: 2, builtAt: '2026-12-16T00:00:00Z', dims: 4 });
+    expect(store.stats()).toEqual({ units: 3, withoutSummary: 0, files: 2, builtAt: '2026-12-16T00:00:00Z', dims: 4 });
     expect(storeExists(dir)).toBe(true);
     expect(storeExists(path.join(dir, 'missing'))).toBe(false);
   });
@@ -127,10 +130,86 @@ describe('store', () => {
     expect(sims.has('missing')).toBe(false);
   });
 
+  it('writes thousands of units in linear time', () => {
+    const { store } = fresh();
+    const write = (from: number, count: number): number => {
+      const started = performance.now();
+      store.transaction(() => {
+        for (let i = from; i < from + count; i++) {
+          store.upsert({ ...a, id: `f${i}#x`, file: `f${i}`, summary: `Number ${i}` }, vec(1, 0, 0, 0));
+        }
+      });
+      return performance.now() - started;
+    };
+    write(0, 500);
+    const early = write(500, 500);
+    write(1000, 9000);
+    const late = write(10000, 500);
+    expect(late).toBeLessThan(early * 3);
+    store.upsert({ ...a, id: 'f7#x', file: 'f7', summary: 'replaced' }, vec(1, 0, 0, 0));
+    expect(store.keywordSearch('replaced', 5).map((h) => h.id)).toEqual(['f7#x']);
+    store.deleteFile('f7');
+    expect(store.keywordSearch('replaced', 5)).toEqual([]);
+  });
+
   it('matches word prefixes in keyword search', () => {
     const { store } = fresh();
     seed(store);
     expect(store.keywordSearch('slug', 5).map((h) => h.id)).toContain(b.id);
+  });
+
+  it('opens for reading while another process is writing', () => {
+    const { dir, store } = fresh(4);
+    store.close();
+    open = [];
+    const writer = new Database(path.join(dir, 'index.db'));
+    writer.exec('begin immediate');
+    try {
+      openStore(dir, 4, { mode: 'read' }).close();
+    } finally {
+      writer.exec('rollback');
+      writer.close();
+    }
+  });
+
+  it('refuses another build key in read mode', () => {
+    const { dir, store } = fresh(4);
+    store.close();
+    open = [];
+    openStore(dir, 4, { buildKey: 'model-a' }).close();
+    expect(() => openStore(dir, 4, { mode: 'read', buildKey: 'model-b' })).toThrow(StoreOutdatedError);
+    expect(() => openStore(dir, 4, { mode: 'read', buildKey: 'model-b' })).toThrow(/run reuse-index build/);
+    openStore(dir, 4, { mode: 'read', buildKey: 'model-a' }).close();
+  });
+
+  it('treats an index without a build key as outdated', () => {
+    const { dir, store } = fresh(4);
+    seed(store);
+    expect(() => openStore(dir, 4, { mode: 'read', buildKey: 'k' })).toThrow(StoreOutdatedError);
+  });
+
+  it('keeps generated summaries when the index is recreated', () => {
+    const { dir, store } = fresh(4);
+    seed(store);
+    store.putSummary('hash1', 'Does a thing.');
+    store.close();
+    open = [];
+    const next = openStore(dir, 8, { buildKey: 'other' });
+    open.push(next);
+    expect(next.stats().units).toBe(0);
+    expect(next.getSummary('hash1')).toBe('Does a thing.');
+    expect(next.getSummary('nope')).toBeUndefined();
+  });
+
+  it('returns stored vectors and deletes units by owner', () => {
+    const { store } = fresh();
+    store.upsert(a, vec(1, 0, 0, 0), 'dep:x');
+    expect(Array.from(store.vectorOf(a.id) ?? [])).toEqual([1, 0, 0, 0]);
+    expect(store.vectorOf('nope')).toBeUndefined();
+    store.deleteFile(a.file);
+    expect(store.get(a.id)).toBeDefined();
+    store.deleteFile('dep:x');
+    expect(store.get(a.id)).toBeUndefined();
   });
 
   it('refuses a dims mismatch in read mode and leaves the index intact', () => {

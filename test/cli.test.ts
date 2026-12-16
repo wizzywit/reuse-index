@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../src/cli.js';
 import { sampleRepo } from './helpers/repo.js';
@@ -45,5 +47,13 @@ describe('cli', () => {
     const q = capture();
     expect(await runCli(['query', '--root', root], q.out)).toBe(2);
     expect(q.text()).toMatch(/intent or code/);
+  });
+
+  it('prints one line and exits 1 for an invalid config', async () => {
+    const { root } = sampleRepo();
+    writeFileSync(path.join(root, 'reuse-index.config.json'), '{ "dims": 0 }');
+    const c = capture();
+    expect(await runCli(['build', '--root', root], c.out)).toBe(1);
+    expect(c.text()).toMatch(/^reuse-index\.config\.json: dims: .+$/);
   });
 });

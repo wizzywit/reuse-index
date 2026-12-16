@@ -15,6 +15,8 @@ export const HASH_MODEL = 'hash';
 const CODE_LIMIT = 2000;
 
 export function documentText(u: Unit): string {
+  // A fragment's name is its line range, which changes whenever code above it does.
+  if (u.fragment) return `${u.summary}\n${u.signature}\n${u.code.slice(0, CODE_LIMIT)}`;
   return `${u.name}\n${u.summary}\n${u.signature}\n${u.code.slice(0, CODE_LIMIT)}`;
 }
 

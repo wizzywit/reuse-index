@@ -4,19 +4,17 @@ import {
   Scope,
   SyntaxKind,
   type ArrowFunction,
-  type FunctionDeclaration,
   type FunctionExpression,
   type JSDoc,
-  type MethodDeclaration,
   type SourceFile,
 } from 'ts-morph';
+import { isTrivialSummary } from '../summaries/trivial.js';
 import type { Unit, UnitKind } from '../types.js';
 import { normalizeType, typeFingerprint } from './fingerprint.js';
+import { DEFAULT_FRAGMENT_LIMITS, splitUnit, type FragmentLimits, type FunctionLike } from './fragments.js';
 import { bodyHash } from './hash.js';
 
-export type ExtractedUnit = Omit<Unit, 'pkg' | 'importPath'>;
-
-type FunctionLike = FunctionDeclaration | FunctionExpression | ArrowFunction | MethodDeclaration;
+export type ExtractedUnit = Omit<Unit, 'pkg'>;
 
 interface DocInfo {
   summary: string;
@@ -80,7 +78,12 @@ function functionOfInitializer(init: Node | undefined): ArrowFunction | Function
   return undefined;
 }
 
-export function extractUnits(sourceFile: SourceFile, root: string): ExtractedUnit[] {
+/** Every unit of a file, followed by its fragments when it is large. Pass null limits to leave fragments out. */
+export function extractUnits(
+  sourceFile: SourceFile,
+  root: string,
+  limits: FragmentLimits | null = DEFAULT_FRAGMENT_LIMITS,
+): ExtractedUnit[] {
   const file = path.relative(root, sourceFile.getFilePath()).split(path.sep).join('/');
   const units: ExtractedUnit[] = [];
 
@@ -93,10 +96,11 @@ export function extractUnits(sourceFile: SourceFile, root: string): ExtractedUni
     docs: readonly JSDoc[],
     signature: string,
     fingerprint: string,
+    fn?: FunctionLike,
   ): void => {
     const code = outer.getText();
     const doc = readDocs(docs);
-    units.push({
+    const unit: ExtractedUnit = {
       id: `${file}#${qualified}`,
       name,
       kind,
@@ -107,18 +111,22 @@ export function extractUnits(sourceFile: SourceFile, root: string): ExtractedUni
       signature,
       typeFingerprint: fingerprint,
       summary: doc.summary,
-      summarySource: doc.summary === '' ? 'none' : 'jsdoc',
+      summarySource: isTrivialSummary(doc.summary, name) ? 'none' : 'jsdoc',
       deprecated: doc.deprecated,
       replacement: doc.replacement,
       code,
       bodyHash: bodyHash(code),
-    });
+      fragment: null,
+      origin: 'source',
+    };
+    units.push(unit);
+    if (fn && limits) units.push(...splitUnit(fn, unit, limits));
   };
 
   for (const fn of sourceFile.getFunctions()) {
     const name = fn.getName() ?? 'default';
     const { fingerprint, kind } = fingerprintOf(fn, name);
-    push(fn, name, name, kind, fn.isExported(), fn.getJsDocs(), headerText(fn, fn), fingerprint);
+    push(fn, name, name, kind, fn.isExported(), fn.getJsDocs(), headerText(fn, fn), fingerprint, fn);
   }
 
   for (const statement of sourceFile.getVariableStatements()) {
@@ -128,7 +136,7 @@ export function extractUnits(sourceFile: SourceFile, root: string): ExtractedUni
       const name = decl.getName();
       const { fingerprint, kind } = fingerprintOf(fn, name);
       const signature = `const ${name} = ${headerText(fn, fn)}`;
-      push(statement, name, name, kind, statement.isExported(), statement.getJsDocs(), signature, fingerprint);
+      push(statement, name, name, kind, decl.isExported(), statement.getJsDocs(), signature, fingerprint, fn);
     }
   }
 
@@ -149,6 +157,7 @@ export function extractUnits(sourceFile: SourceFile, root: string): ExtractedUni
         method.getJsDocs(),
         headerText(method, method),
         fingerprint,
+        method,
       );
     }
   }

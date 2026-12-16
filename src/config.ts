@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { DEFAULT_FRAGMENT_LIMITS, type FragmentLimits } from './extract/fragments.js';
 
 export interface Weights {
   semantic: number;
@@ -20,6 +21,7 @@ export interface Config {
   gateScore: number;
   maxCandidates: number;
   weights: Weights;
+  fragments: FragmentLimits;
 }
 
 export const CONFIG_FILE = 'reuse-index.config.json';
@@ -56,13 +58,46 @@ const fileSchema = z
       fingerprint: z.number().min(0),
       keyword: z.number().min(0),
     }),
+    fragments: z
+      .object({ minLines: z.number().int().positive(), minComplexity: z.number().int().positive() })
+      .partial()
+      .strict(),
   })
   .partial()
   .strict();
 
+/** An unreadable or invalid config file, described in one line. */
+export class ConfigError extends Error {
+  constructor(reason: string) {
+    super(`${CONFIG_FILE}: ${reason}`);
+    this.name = 'ConfigError';
+  }
+}
+
+/** Raise when stored units or their vectors change, so older indexes are rebuilt. */
+const INDEX_VERSION = 4;
+
+/** Identifies every setting that changes what the index stores, apart from `dims`. */
+export function buildKeyOf(config: Config): string {
+  return JSON.stringify({ version: INDEX_VERSION, model: config.model, fragments: config.fragments });
+}
+
+function readOverrides(file: string): z.infer<typeof fileSchema> {
+  let json: unknown;
+  try {
+    json = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new ConfigError(err instanceof SyntaxError ? `invalid JSON: ${err.message.replace(/\s+/g, ' ')}` : String(err));
+  }
+  const parsed = fileSchema.safeParse(json);
+  if (parsed.success) return parsed.data;
+  const issues = parsed.error.issues.map((i) => (i.path.length > 0 ? `${i.path.join('.')}: ${i.message}` : i.message));
+  throw new ConfigError(issues.join('; '));
+}
+
 export function loadConfig(root: string): Config {
   const file = path.join(root, CONFIG_FILE);
-  const overrides = existsSync(file) ? fileSchema.parse(JSON.parse(readFileSync(file, 'utf8'))) : {};
+  const overrides = existsSync(file) ? readOverrides(file) : {};
   return {
     root,
     indexDir: path.resolve(root, overrides.indexDir ?? '.reuse-index'),
@@ -75,5 +110,9 @@ export function loadConfig(root: string): Config {
     gateScore: overrides.gateScore ?? 0.85,
     maxCandidates: overrides.maxCandidates ?? 3,
     weights: overrides.weights ?? { semantic: 0.6, fingerprint: 0.25, keyword: 0.15 },
+    fragments: {
+      minLines: overrides.fragments?.minLines ?? DEFAULT_FRAGMENT_LIMITS.minLines,
+      minComplexity: overrides.fragments?.minComplexity ?? DEFAULT_FRAGMENT_LIMITS.minComplexity,
+    },
   };
 }

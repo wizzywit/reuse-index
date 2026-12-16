@@ -1,10 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import type { Config } from '../config.js';
+import { buildKeyOf, type Config } from '../config.js';
 import { buildIndex, META_LAST_REPORT } from '../index/build.js';
 import { createSearcher, IndexMissingError, QueryValidationError, type Searcher } from '../search/search.js';
-import { openStore, storeExists, StoreDimsMismatchError, type Store } from '../store/store.js';
+import { openStore, storeExists, StoreMismatchError, type Store } from '../store/store.js';
 import type { Query } from '../types.js';
 
 export interface ReuseIndexServer {
@@ -28,7 +28,7 @@ function asToolError(err: unknown): CallToolResult {
   if (
     err instanceof QueryValidationError ||
     err instanceof IndexMissingError ||
-    err instanceof StoreDimsMismatchError
+    err instanceof StoreMismatchError
   ) {
     return fail(err.message);
   }
@@ -55,7 +55,8 @@ export function createServer(config: Config): ReuseIndexServer {
       description:
         'Before writing a new function, component or hook, find existing code that already does the job. ' +
         'Pass the intent (one sentence) and/or the code you are about to write, and the file it will go in. ' +
-        'Returns up to k candidates with a verdict: reuse (import it), export-and-reuse (export it first) ' +
+        'Returns up to k candidates with a verdict: reuse (import it), export-and-reuse (export it first), ' +
+        'extract (part of a larger unit, at the given lines; move it into its own function first) ' +
         'or promote (lives in a package yours cannot import; suggest moving it to a shared package).',
       inputSchema: {
         intent: z.string().optional().describe('What the new code should do, in one sentence'),
@@ -91,7 +92,7 @@ export function createServer(config: Config): ReuseIndexServer {
       if (!storeExists(config.indexDir)) return fail(new IndexMissingError(config.indexDir).message);
       let store: Store;
       try {
-        store = openStore(config.indexDir, config.dims, { mode: 'read' });
+        store = openStore(config.indexDir, config.dims, { mode: 'read', buildKey: buildKeyOf(config) });
       } catch (err) {
         return asToolError(err);
       }
@@ -108,14 +109,14 @@ export function createServer(config: Config): ReuseIndexServer {
     'index_status',
     {
       title: 'Index status',
-      description: 'Number of indexed units and files, when the index was built, and files that failed to parse.',
+      description: 'Number of indexed units, units without a summary, and files; when the index was built, and files that failed to parse.',
       annotations: { readOnlyHint: true },
     },
     () => {
       if (!storeExists(config.indexDir)) return ok({ indexed: false, hint: 'call reindex' });
       let store: Store;
       try {
-        store = openStore(config.indexDir, config.dims, { mode: 'read' });
+        store = openStore(config.indexDir, config.dims, { mode: 'read', buildKey: buildKeyOf(config) });
       } catch (err) {
         return asToolError(err);
       }

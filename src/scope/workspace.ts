@@ -18,7 +18,6 @@ export interface Workspace {
   packageOf(file: string): PackageInfo;
   /** True for the file's own package and packages it declares as a dependency. */
   canImport(fromFile: string, targetPkg: string): boolean;
-  importPathOf(file: string): string;
 }
 
 const depMap = z.record(z.string(), z.string()).optional();
@@ -48,11 +47,10 @@ function contains(dir: string, file: string): boolean {
   return dir === '' || file === dir || file.startsWith(`${dir}/`);
 }
 
-export function loadWorkspace(root: string): Workspace {
-  const files = fg.sync('**/package.json', { cwd: root, ignore: ['**/node_modules/**'], dot: false });
+export function loadWorkspace(root: string, exclude: readonly string[] = []): Workspace {
+  const files = fg.sync('**/package.json', { cwd: root, ignore: ['**/node_modules/**', ...exclude], dot: false });
   const packages = files.map((rel) => readPackage(root, rel)).sort((a, b) => b.dir.length - a.dir.length);
   const fallback: PackageInfo = { name: ROOT_PACKAGE, dir: '', deps: new Set() };
-  const rootPackage = packages.find((p) => p.dir === '') ?? fallback;
 
   const packageOf = (file: string): PackageInfo => packages.find((p) => contains(p.dir, file)) ?? fallback;
 
@@ -62,12 +60,6 @@ export function loadWorkspace(root: string): Workspace {
     canImport(fromFile, targetPkg) {
       const from = packageOf(fromFile);
       return from.name === targetPkg || from.deps.has(targetPkg);
-    },
-    importPathOf(file) {
-      const pkg = packageOf(file);
-      const withoutExt = file.replace(/\.(?:[cm]?[jt]sx?)$/, '');
-      if (pkg === rootPackage || pkg.dir === '') return withoutExt;
-      return `${pkg.name}/${withoutExt.slice(pkg.dir.length + 1)}`;
     },
   };
 }

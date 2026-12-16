@@ -1,7 +1,9 @@
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { HashEmbedder } from '../src/embed/hash-embedder.js';
 import { buildIndex } from '../src/index/build.js';
+import { createSearcher } from '../src/search/search.js';
 import { openStore } from '../src/store/store.js';
 import { sampleRepo } from './helpers/repo.js';
 
@@ -14,14 +16,22 @@ const unit = (root: string, dims: number, id: string) => {
   }
 };
 
+const vector = (root: string, id: string): number[] => {
+  const store = openStore(path.join(root, '.reuse-index'), 64);
+  try {
+    return Array.from(store.vectorOf(id) ?? []);
+  } finally {
+    store.close();
+  }
+};
+
 describe('buildIndex', () => {
-  it('indexes the repo on first build with package and import path', async () => {
+  it('indexes the repo on first build with its package', async () => {
     const { root, config } = sampleRepo();
     const report = await buildIndex(config);
     expect(report.unitsWritten).toBeGreaterThan(0);
     const h = unit(root, 64, 'packages/utils/src/time.ts#humanizeMs');
     expect(h?.pkg).toBe('@sample/utils');
-    expect(h?.importPath).toBe('@sample/utils/src/time');
     expect(unit(root, 64, 'packages/ui/src/Avatar.tsx#Avatar')?.kind).toBe('component');
     expect(unit(root, 64, 'packages/ui/src/useToggle.ts#useToggle')?.kind).toBe('hook');
     expect(unit(root, 64, 'apps/web/src/pages/Report.tsx#ReportPage')).toBeDefined();
@@ -50,6 +60,38 @@ describe('buildIndex', () => {
     const report = await buildIndex(config);
     expect(report.filesChanged).toBe(1);
     expect(unit(root, 64, 'packages/utils/src/strings.ts#upper')).toBeDefined();
+  });
+
+  it('embeds only the units whose text changed', async () => {
+    const { root, config } = sampleRepo();
+    const first = await buildIndex(config);
+    expect(first.unitsEmbedded).toBe(first.unitsWritten);
+    const before = vector(root, 'packages/utils/src/strings.ts#slugify');
+    const file = path.join(root, 'packages/utils/src/strings.ts');
+    writeFileSync(file, `// moved down\n${readFileSync(file, 'utf8')}\nexport const upper = (s: string): string => s.toUpperCase();\n`);
+    const report = await buildIndex(config);
+    expect(report.unitsWritten).toBe(3);
+    expect(report.unitsEmbedded).toBe(1);
+    expect(unit(root, 64, 'packages/utils/src/strings.ts#slugify')?.startLine).toBe(3);
+    expect(vector(root, 'packages/utils/src/strings.ts#slugify')).toEqual(before);
+  });
+
+  it('rebuilds everything when the model changes', async () => {
+    const { config } = sampleRepo();
+    const first = await buildIndex(config);
+    const other = { ...config, model: 'other' };
+    const embedder = new HashEmbedder(config.dims);
+    await expect(createSearcher(other, { embedder })).rejects.toThrow(/reuse-index build/);
+    const again = await buildIndex(other, { embedder });
+    expect(again.unitsEmbedded).toBe(first.unitsEmbedded);
+  });
+
+  it('indexes everything when asked for some paths of an outdated index', async () => {
+    const { config } = sampleRepo();
+    const first = await buildIndex(config);
+    const changed = { ...config, fragments: { minLines: 3, minComplexity: 8 } };
+    const report = await buildIndex(changed, { paths: ['packages/utils/src/time.ts'] });
+    expect(report.filesScanned).toBe(first.filesScanned);
   });
 
   it('removes units of deleted files', async () => {

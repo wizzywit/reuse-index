@@ -13,6 +13,8 @@ export interface FingerprintParam {
 interface NormalizeOptions {
   /** Drop `undefined` from unions, used for optional params and properties. */
   dropUndefined?: boolean;
+  /** Types being rendered, to stop at a type that contains itself. */
+  within?: readonly Type[];
 }
 
 /** Renders a type as a name-free, order-stable string so structurally similar units compare equal. */
@@ -27,23 +29,25 @@ export function normalizeType(t: Type, depth = 0, options: NormalizeOptions = {}
   if (t.isNumber() || t.isNumberLiteral()) return 'number';
   if (t.getFlags() & ts.TypeFlags.BigIntLike) return 'bigint';
   if (t.isTypeParameter()) return 'T';
+  if (options.within?.includes(t)) return 'obj';
+  const within = [...(options.within ?? []), t];
   if (t.isUnion()) {
     const members = t
       .getUnionTypes()
       .filter((m) => !(options.dropUndefined && m.isUndefined()))
-      .map((m) => normalizeType(m, depth));
+      .map((m) => normalizeType(m, depth, { within }));
     return [...new Set(members)].sort().join('|');
   }
   if (t.isArray()) {
     const elem = t.getArrayElementType();
-    return `${elem ? normalizeType(elem, depth) : 'unknown'}[]`;
+    return `${elem ? normalizeType(elem, depth, { within }) : 'unknown'}[]`;
   }
-  if (t.isTuple()) return `[${t.getTupleElements().map((e) => normalizeType(e, depth)).join(', ')}]`;
+  if (t.isTuple()) return `[${t.getTupleElements().map((e) => normalizeType(e, depth, { within })).join(', ')}]`;
 
   const name = (t.getAliasSymbol() ?? t.getSymbol())?.getName();
   if (name === 'Promise') {
     const [arg] = t.getTypeArguments();
-    return `async ${arg ? normalizeType(arg, depth) : 'unknown'}`;
+    return `async ${arg ? normalizeType(arg, depth, { within }) : 'unknown'}`;
   }
   if (name !== undefined && JSX_NAMES.has(name)) return 'jsx';
   if (name !== undefined && KEPT_NAMES.has(name)) return name;
@@ -55,7 +59,7 @@ export function normalizeType(t: Type, depth = 0, options: NormalizeOptions = {}
       const decl = p.getValueDeclaration() ?? p.getDeclarations()[0];
       const optional = p.hasFlags(ts.SymbolFlags.Optional);
       const pt = decl ? p.getTypeAtLocation(decl) : p.getDeclaredType();
-      return `${optional ? '?' : ''}${normalizeType(pt, depth + 1, { dropUndefined: optional })}`;
+      return `${optional ? '?' : ''}${normalizeType(pt, depth + 1, { dropUndefined: optional, within })}`;
     });
     return `{${members.sort().join(', ')}}`;
   }

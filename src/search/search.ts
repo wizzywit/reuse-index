@@ -1,18 +1,15 @@
+import path from 'node:path';
 import { Project, ts } from 'ts-morph';
 import type { Config, Weights } from '../config.js';
 import { createEmbedder, type Embedder } from '../embed/embedder.js';
 import { fingerprintCompat } from '../extract/fingerprint.js';
 import { extractUnits } from '../extract/units.js';
+import { createImportResolver, type ImportTarget } from '../scope/imports.js';
 import { loadWorkspace, type Workspace } from '../scope/workspace.js';
-import { openStore, storeExists, StoreDimsMismatchError, type Store } from '../store/store.js';
+import { IndexMissingError, openIndex } from '../store/open-index.js';
 import type { Candidate, Query, ScoreParts, Unit, Verdict } from '../types.js';
 
-export class IndexMissingError extends Error {
-  constructor(indexDir: string, reason = 'no index') {
-    super(`${reason} at ${indexDir}: run reuse-index build`);
-    this.name = 'IndexMissingError';
-  }
-}
+export { IndexMissingError };
 
 export class QueryValidationError extends Error {
   constructor(message: string) {
@@ -30,16 +27,30 @@ export interface Searcher {
 const POOL = 20;
 /** Fingerprint matches below this do not enter the pool on their own. */
 const FINGERPRINT_POOL_MIN = 0.5;
+/** Most hits one path looks through; sqlite-vec accepts no more than 4096. */
+const MAX_HITS = 4096;
 const MAX_K = 10;
+
+/** An indexed unit the query may get back. */
+interface Eligible {
+  unit: Unit;
+  target: ImportTarget;
+  verdict: Verdict;
+  /** The whole unit this belongs to; its parts share it. */
+  family: string;
+}
+
+let snippetProject: Project | undefined;
 
 /** Fingerprint of the first function-like unit in a code snippet, or null. */
 export function fingerprintOfCode(code: string): string | null {
-  const project = new Project({
+  // Shared between calls: a new project parses the TypeScript lib files again, about 100 ms each time.
+  snippetProject ??= new Project({
     useInMemoryFileSystem: true,
     compilerOptions: { strict: true, jsx: ts.JsxEmit.ReactJSX },
   });
-  const sf = project.createSourceFile('/query.tsx', code);
-  return extractUnits(sf, '/').find((u) => u.typeFingerprint !== '')?.typeFingerprint ?? null;
+  const sf = snippetProject.createSourceFile('/query.tsx', code, { overwrite: true });
+  return extractUnits(sf, '/', null).find((u) => u.typeFingerprint !== '')?.typeFingerprint ?? null;
 }
 
 /** Weights without the fingerprint term, rescaled to keep the same total. */
@@ -50,10 +61,24 @@ function weightsWithoutFingerprint(w: Weights): Weights {
   return { semantic: (w.semantic / rest) * total, fingerprint: 0, keyword: (w.keyword / rest) * total };
 }
 
-function verdictFor(unit: Unit, file: string | undefined, workspace: Workspace): Verdict | null {
+function verdictFor(unit: Unit, file: string | undefined, workspace: Workspace, reachable: boolean): Verdict | null {
+  if (unit.origin === 'dependency') return file === undefined || workspace.canImport(file, unit.pkg) ? 'reuse' : null;
+  if (unit.fragment) return file === undefined || workspace.canImport(file, unit.pkg) ? 'extract' : 'promote';
   if (file === undefined) return unit.exported ? 'reuse' : 'export-and-reuse';
   if (!unit.exported) return workspace.packageOf(file).name === unit.pkg ? 'export-and-reuse' : null;
-  return workspace.canImport(file, unit.pkg) ? 'reuse' : 'promote';
+  if (!workspace.canImport(file, unit.pkg)) return 'promote';
+  return reachable ? 'reuse' : 'export-and-reuse';
+}
+
+/** A dependency exports the unit from its entry point, under the name in its id. */
+function dependencyImport(unit: Unit): ImportTarget {
+  return { importPath: unit.pkg, importName: unit.id.slice(unit.pkg.length + 1), reachable: true };
+}
+
+/** Repo-relative posix path of the query's file, which may be absolute or start with `./`. */
+function queryFile(root: string, file: string | undefined): string | undefined {
+  if (file === undefined || file.trim() === '') return undefined;
+  return path.relative(root, path.resolve(root, file)).split(path.sep).join('/');
 }
 
 function validate(query: Query): { text: string; k: number } {
@@ -68,29 +93,40 @@ function validate(query: Query): { text: string; k: number } {
 }
 
 export async function createSearcher(config: Config, deps: { embedder?: Embedder } = {}): Promise<Searcher> {
-  if (!storeExists(config.indexDir)) throw new IndexMissingError(config.indexDir);
-  const embedder = deps.embedder ?? (await createEmbedder(config));
-  let store: Store;
+  const store = openIndex(config);
+  let embedder: Embedder;
   try {
-    store = openStore(config.indexDir, config.dims, { mode: 'read' });
+    embedder = deps.embedder ?? (await createEmbedder(config));
   } catch (err) {
-    if (err instanceof StoreDimsMismatchError) {
-      throw new IndexMissingError(config.indexDir, `index built with ${err.storedDims} dims, config says ${err.configDims},`);
-    }
+    store.close();
     throw err;
   }
-  const workspace = loadWorkspace(config.root);
+  const workspace = loadWorkspace(config.root, config.exclude);
+  const imports = createImportResolver(config.root, workspace);
   const fingerprints = store.fingerprints();
+
+  const eligibility = (id: string, file: string | undefined): Eligible | null => {
+    const stored = store.get(id);
+    if (!stored || stored.deprecated) return null;
+    const isSource = stored.origin === 'source';
+    const target = isSource ? imports.resolve(stored, file) : dependencyImport(stored);
+    // Both can change without the unit's own file changing.
+    const unit = isSource
+      ? { ...stored, pkg: workspace.packageOf(stored.file).name, exported: stored.exported || target.reachable }
+      : stored;
+    const verdict = verdictFor(unit, file, workspace, target.reachable);
+    return verdict === null ? null : { unit, target, verdict, family: unit.fragment?.parentId ?? id };
+  };
 
   return {
     async findReusable(query) {
       const { text, k } = validate(query);
+      const file = queryFile(config.root, query.file);
       const limit = k > 0 ? k : config.maxCandidates;
       const queryFp = query.code ? fingerprintOfCode(query.code) : null;
       const weights = queryFp === null ? weightsWithoutFingerprint(config.weights) : config.weights;
 
       const qv = await embedder.embedQuery(text);
-      const keyword = new Map(store.keywordSearch(text, POOL).map((h) => [h.id, h.score]));
       const fpScores = new Map<string, number>();
       if (queryFp !== null) {
         for (const f of fingerprints) {
@@ -99,23 +135,42 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
         }
       }
 
-      const pool = new Set<string>([
-        ...store.vectorSearch(qv, POOL).map((h) => h.id),
-        ...keyword.keys(),
-        ...[...fpScores].filter(([, s]) => s >= FINGERPRINT_POOL_MIN).map(([id]) => id),
-      ]);
-      const semantic = store.similarities(qv, [...pool]);
+      const eligible = new Map<string, Eligible | null>();
+      const check = (id: string): Eligible | null => {
+        const known = eligible.get(id);
+        if (known !== undefined) return known;
+        const result = eligibility(id, file);
+        eligible.set(id, result);
+        return result;
+      };
+      /** The best hits that can be returned, from POOL different units or as many as there are. */
+      const widen = <T extends { id: string }>(search: (count: number) => T[]): T[] => {
+        for (let count = POOL; ; count *= 4) {
+          const hits = search(Math.min(count, MAX_HITS));
+          const families = new Set<string>();
+          const kept = hits.filter((h) => {
+            const family = check(h.id)?.family;
+            return family !== undefined && (families.has(family) || (families.size < POOL && families.add(family)));
+          });
+          if (families.size >= POOL || hits.length < count || count >= MAX_HITS) return kept;
+        }
+      };
+
+      const keyword = new Map(widen((n) => store.keywordSearch(text, n)).map((h) => [h.id, h.score]));
+      const near = widen((n) => store.vectorSearch(qv, n)).map((h) => h.id);
+      const shaped = [...fpScores].filter(([, s]) => s >= FINGERPRINT_POOL_MIN).map(([id]) => id);
+      const pool = [...new Set([...near, ...keyword.keys(), ...shaped])].flatMap((id) => check(id) ?? []);
+      const semantic = store.similarities(qv, pool.map((e) => e.unit.id));
+      // Relative to the best hit that can be returned, so a filtered unit does not lower the others.
+      const bestKeyword = pool.reduce((best, e) => Math.max(best, keyword.get(e.unit.id) ?? 0), 0);
 
       const candidates: Candidate[] = [];
-      for (const id of pool) {
-        const unit = store.get(id);
-        if (!unit || unit.deprecated) continue;
-        const verdict = verdictFor(unit, query.file, workspace);
-        if (verdict === null) continue;
+      for (const { unit, target, verdict } of pool) {
+        const { id } = unit;
         const parts: ScoreParts = {
           semantic: Math.max(0, semantic.get(id) ?? 0),
           fingerprint: fpScores.get(id) ?? 0,
-          keyword: keyword.get(id) ?? 0,
+          keyword: bestKeyword === 0 ? 0 : (keyword.get(id) ?? 0) / bestKeyword,
         };
         const score =
           weights.semantic * parts.semantic + weights.fingerprint * parts.fingerprint + weights.keyword * parts.keyword;
@@ -126,15 +181,26 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
           kind: unit.kind,
           file: unit.file,
           startLine: unit.startLine,
-          importPath: unit.importPath,
+          endLine: unit.endLine,
+          importPath: target.importPath,
+          importName: unit.fragment ? null : target.importName,
           signature: unit.signature,
           summary: unit.summary,
           score: Math.round(score * 1000) / 1000,
           verdict,
           parts,
+          fragment: unit.fragment,
         });
       }
-      return candidates.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, limit);
+      // A large unit and its parts often match together; the best of them speaks for all, the whole unit on a tie.
+      const families = new Set<string>();
+      return candidates
+        .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+        .filter((c) => {
+          const family = c.fragment?.parentId ?? c.id;
+          return !families.has(family) && families.add(family);
+        })
+        .slice(0, limit);
     },
     close() {
       store.close();

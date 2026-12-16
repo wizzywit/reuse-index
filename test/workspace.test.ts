@@ -18,11 +18,9 @@ describe('loadWorkspace', () => {
     expect(ws.canImport(from, '@sample/utils')).toBe(false);
   });
 
-  it('builds import paths from package name and path within the package', () => {
-    expect(ws.importPathOf('packages/utils/src/time.ts')).toBe('@sample/utils/src/time');
-  });
-
-  it('uses the repo-relative path for the root package', () => {
-    expect(ws.importPathOf('src/a.ts')).toBe('src/a');
+  it('ignores package.json files under excluded paths', () => {
+    const limited = loadWorkspace(FIXTURE, ['packages/ui/**']);
+    expect(limited.packages.map((p) => p.name)).not.toContain('@sample/ui');
+    expect(limited.packageOf('packages/ui/src/Avatar.tsx').name).toBe('sample');
   });
 });

@@ -1,10 +1,10 @@
-import { mkdtempSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig, type Config } from '../src/config.js';
 import { buildIndex } from '../src/index/build.js';
-import { createSearcher, IndexMissingError, QueryValidationError, type Searcher } from '../src/search/search.js';
+import { createSearcher, fingerprintOfCode, IndexMissingError, QueryValidationError, type Searcher } from '../src/search/search.js';
 import { sampleRepo } from './helpers/repo.js';
 
 /** The hash embedder is lexical, so tests use a lower floor than the real model's 0.6. */
@@ -45,6 +45,7 @@ describe('findReusable', () => {
     expect(top?.name).toBe('humanizeMs');
     expect(top?.verdict).toBe('reuse');
     expect(top?.importPath).toBe('@sample/utils/src/time');
+    expect(top?.importName).toBe('humanizeMs');
   });
 
   it('suggests promote when the package cannot import the match', async () => {
@@ -82,6 +83,134 @@ describe('findReusable', () => {
     } finally {
       open.close();
     }
+  });
+
+  it('gives a relative import path inside the same package, also for an absolute query file', async () => {
+    for (const file of ['packages/utils/src/fmt/new.ts', path.join(config.root, 'packages/utils/src/fmt/new.ts')]) {
+      const [top] = await searcher.findReusable({ intent: 'humanize duration milliseconds', file });
+      expect(top?.importPath).toBe('../time');
+      expect(top?.verdict).toBe('reuse');
+    }
+  });
+
+  it('normalizes keyword scores by the best unit it can return, not by a deprecated one', async () => {
+    const repo = sampleRepo();
+    appendFileSync(
+      path.join(repo.root, 'packages/utils/src/strings.ts'),
+      '\n/** @deprecated use slugify */\nexport function zebra(): void {}\n' +
+        '\n/** Counts things, one of which may be a zebra. */\nexport function tally(n: number, m: number): number { return n + m; }\n',
+    );
+    await buildIndex(repo.config);
+    const s = await createSearcher({ ...repo.config, floorScore: 0 });
+    try {
+      const results = await s.findReusable({ intent: 'zebra' });
+      expect(names(results)).not.toContain('zebra');
+      expect(results.find((c) => c.name === 'tally')?.parts.keyword).toBe(1);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('fingerprints each snippet on its own when the project is shared', () => {
+    expect(fingerprintOfCode('export const a = (n: number): string => String(n);')).toBe('(number) -> string');
+    expect(fingerprintOfCode('export const b = (s: string): boolean => s === "";')).toBe('(string) -> boolean');
+    expect(fingerprintOfCode('const notAFunction = 1;')).toBeNull();
+  });
+
+  it('looks past matches it cannot return', async () => {
+    const repo = sampleRepo();
+    const file = (rel: string, text: string): void => {
+      mkdirSync(path.dirname(path.join(repo.root, rel)), { recursive: true });
+      writeFileSync(path.join(repo.root, rel), text);
+    };
+    file('packages/utils/package.json', '{"name":"@sample/utils","dependencies":{"days":"1"}}');
+    file('node_modules/days/package.json', '{"name":"days","version":"1.0.0","types":"index.d.ts"}');
+    const many = Array.from({ length: 60 }, (_, i) => `/** Add days to a date. */\nexport declare function addDays${i}(d: Date): Date;`);
+    file('node_modules/days/index.d.ts', many.join('\n'));
+    file('packages/ui/src/shift.ts', '/** Shifts a date by some days. */\nexport function shift(d: Date): Date { return d; }\n');
+    const cfg = { ...repo.config, floorScore: 0, allowlistDeps: ['days'] };
+    await buildIndex(cfg);
+    const s = await createSearcher(cfg);
+    try {
+      const found = await s.findReusable({ intent: 'add days to a date', file: 'packages/ui/src/new.ts' });
+      expect(names(found)).toContain('shift');
+    } finally {
+      s.close();
+    }
+  });
+
+  it('uses the current package name after a rename', async () => {
+    const repo = sampleRepo();
+    await buildIndex(repo.config);
+    writeFileSync(path.join(repo.root, 'packages/utils/package.json'), '{"name":"@sample/renamed"}');
+    await buildIndex(repo.config);
+    const s = await createSearcher(repo.config);
+    try {
+      const [top] = await s.findReusable({ intent: 'humanize duration milliseconds', file: 'packages/utils/src/new.ts' });
+      expect(top).toMatchObject({ name: 'humanizeMs', verdict: 'reuse', importPath: './time' });
+    } finally {
+      s.close();
+    }
+  });
+
+  describe('fragments', () => {
+    const LONG = `export function buildReport(rows: string[], title: string): string {
+  const header = title.toUpperCase();
+
+  // Removes duplicate rows, ignoring letter case.
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const row of rows) {
+    const key = row.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(row);
+  }
+
+  return header + clean.join();
+}
+`;
+    const withFragments = async (): Promise<Searcher> => {
+      const repo = sampleRepo();
+      writeFileSync(path.join(repo.root, 'packages/utils/src/report.ts'), LONG);
+      const cfg = { ...repo.config, floorScore: 0, fragments: { minLines: 10, minComplexity: 8 } };
+      await buildIndex(cfg);
+      return createSearcher(cfg);
+    };
+
+    it('returns the matching part of a larger unit with verdict extract', async () => {
+      const s = await withFragments();
+      try {
+        const [top] = await s.findReusable({ intent: 'removes duplicate rows ignoring case', file: 'packages/ui/src/a.ts' });
+        expect(top?.verdict).toBe('extract');
+        expect(top?.name).toBe('buildReport > lines 5-12');
+        expect([top?.startLine, top?.endLine]).toEqual([5, 12]);
+        expect(top?.importName).toBeNull();
+        expect(top?.fragment?.freeVars).toEqual(['rows']);
+      } finally {
+        s.close();
+      }
+    });
+
+    it('suggests promote for a fragment the package cannot import', async () => {
+      const s = await withFragments();
+      try {
+        const [top] = await s.findReusable({ intent: 'removes duplicate rows ignoring case', file: 'apps/web/src/a.ts' });
+        expect(top?.verdict).toBe('promote');
+      } finally {
+        s.close();
+      }
+    });
+
+    it('returns one candidate per unit family', async () => {
+      const s = await withFragments();
+      try {
+        const found = await s.findReusable({ intent: 'build report header, remove duplicate rows', k: 10 });
+        expect(found.filter((c) => c.id.includes('#buildReport'))).toHaveLength(1);
+      } finally {
+        s.close();
+      }
+    });
   });
 
   it('applies the floor and the candidate cap', async () => {
