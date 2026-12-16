@@ -1,6 +1,6 @@
 {
   "name": "reuse-index",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Finds existing code that already does the job before the agent writes it again (TypeScript, JavaScript, React)",
   "author": { "name": "Wisdom Emmanuel Praise" },
   "homepage": "https://github.com/wizzywit/reuse-index",

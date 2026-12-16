@@ -52,10 +52,14 @@ Then finish the setup for your agent:
 | Agent | What to do |
 | --- | --- |
 | Claude Code | Start `claude` in the project and approve the `reuse-index` server when it asks |
-| VS Code (Copilot) | Nothing; it reads the same `.mcp.json` file |
+| VS Code (Copilot) | Run `npx reuse-index init --vscode`; it reads the same `.mcp.json` file |
 | Cursor | Run `npx reuse-index init --cursor`, then enable the server in the MCP settings |
 | Codex | Run `npx reuse-index init --codex`, and trust the project when Codex asks |
 | Other MCP clients | Add a stdio server with the command `npx reuse-index mcp`, started in the project folder |
+
+Each agent gets the MCP server, a section in `AGENTS.md`, and two skills: `reuse-first` for planning and
+`index-summaries` for missing descriptions. `init` puts the skills in `.claude/skills`, which Cursor reads too, and
+for Codex in `.agents/skills` and for VS Code in `.github/skills`.
 
 `--cursor` and `--codex` are only needed when the project has no `.cursor` or `.codex` folder yet. The checks before
 each edit work in Claude Code only; other agents search when they follow the section in `AGENTS.md`. The setups for
@@ -88,9 +92,9 @@ npx reuse-index daemon stop
 npm uninstall reuse-index
 ```
 
-Then delete `.reuse-index`, the two folders in `.claude/skills`, and the `reuse-index` entries in
-`.claude/settings.json`, `.mcp.json`, and `AGENTS.md`. The model is in `~/Library/Caches/reuse-index` on macOS,
-`~/.cache/reuse-index` on Linux, and `%LOCALAPPDATA%\reuse-index` on Windows.
+Then delete `.reuse-index`, the two skills in `.claude/skills` and, if you have them, `.agents/skills` and
+`.github/skills`, and the `reuse-index` entries in `.claude/settings.json`, `.mcp.json`, `AGENTS.md`, and the Cursor
+and Codex settings. The model is in `~/Library/Caches/reuse-index` on macOS, `~/.cache/reuse-index` on Linux, and `%LOCALAPPDATA%\reuse-index` on Windows.
 
 ## Features
 
@@ -234,7 +238,7 @@ Options for `init`:
 
 | Option | Description |
 | --- | --- |
-| `--cursor`, `--codex` | Also set up that agent; happens by itself when `.cursor` or `.codex` exists |
+| `--cursor`, `--codex`, `--vscode` | Also set up that agent; for Cursor and Codex this happens by itself when `.cursor` or `.codex` exists |
 | `--git-hooks` | Refresh the index after `git checkout` and `git merge`, while a daemon runs |
 | `--no-build` | Do not index yet |
 

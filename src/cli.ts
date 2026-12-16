@@ -28,7 +28,7 @@ const USAGE = `usage: npx reuse-index <command> [--root <dir>]
 
 Set up a project:
   npx reuse-index init                  add it to this project and index the code
-      --cursor, --codex                 also set up that agent (found by itself when .cursor or .codex exists)
+      --cursor, --codex, --vscode       also set up that agent (Cursor and Codex are found by their folder)
       --git-hooks                       also refresh the index after git checkout and git merge
       --no-build                        leave indexing for later
 
@@ -130,6 +130,7 @@ async function run(argv: readonly string[], out: Writer, progress: Writer): Prom
       'no-build': { type: 'boolean' },
       cursor: { type: 'boolean' },
       codex: { type: 'boolean' },
+      vscode: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -149,7 +150,7 @@ async function run(argv: readonly string[], out: Writer, progress: Writer): Prom
 
   switch (command) {
     case 'init': {
-      const agents = (['cursor', 'codex'] as const).filter((agent) => values[agent] === true);
+      const agents = (['cursor', 'codex', 'vscode'] as const).filter((agent) => values[agent] === true);
       return init(root, { gitHooks: values['git-hooks'] === true, agents, build: values['no-build'] !== true }, out, progress);
     }
     case 'build': {

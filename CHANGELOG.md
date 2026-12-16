@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- `init` adds the two skills for Codex as well, and for VS Code with the new option `--vscode`. Cursor already reads
+  the ones of Claude Code.
+
 ## 0.1.1
 
 No change to the tool. The README says more clearly what works and what is still being measured, and the automated
