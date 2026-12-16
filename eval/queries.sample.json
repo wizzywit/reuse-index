@@ -1,0 +1,14 @@
+[
+  { "intent": "show how long something took in a readable way", "expected": "packages/utils/src/time.ts#humanizeMs" },
+  { "intent": "user picture circle with fallback letters", "expected": "packages/ui/src/Avatar.tsx#Avatar" },
+  { "intent": "boolean state you can flip", "expected": "packages/ui/src/useToggle.ts#useToggle" },
+  { "intent": "turn a title into a url-safe string", "expected": "packages/utils/src/strings.ts#slugify" },
+  { "intent": "format the hours and minutes of a date like a clock", "expected": "packages/utils/src/time.ts#clock" },
+  { "intent": "keep a list of report rows in memory", "expected": "apps/web/src/pages/Report.tsx#ReportStore" },
+  { "intent": "page that shows a report for its owner", "expected": "apps/web/src/pages/Report.tsx#ReportPage" },
+  {
+    "intent": "make a number at least two characters with a leading zero",
+    "file": "packages/utils/src/format.ts",
+    "expected": "packages/utils/src/time.ts#pad2"
+  }
+]
