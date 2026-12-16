@@ -7,8 +7,8 @@ name or shape, and write duplicates. `reuse-index` indexes every function, compo
 type by what it does, and answers one question before new code is written: **does something here already
 do this?**
 
-> **Status:** early development. A first pilot with agents showed no effect yet
-> (see [Evaluation](#effect-on-agents)).
+> **Status:** early release. Search, hints, and blocking work with Claude Code. Whether agents reuse more code with it
+> is still being measured: in a [first small test](#effect-on-agents), Claude already reused most code without it.
 
 ## Contents
 
@@ -371,9 +371,10 @@ through.
 
 ### Effect on agents
 
-A pilot found no effect yet. Claude Sonnet got 8 tasks in the React app above, once in each of three setups: alone,
-with the MCP server and the skills, and with the hooks and the gate as well. In 6 tasks the app already has code
-for part of the work; the other 2 are controls that need new code.
+A first pilot could not show a benefit, because Claude already did well without the tool. Claude Sonnet got 8 tasks
+in the React app above, once in each of three setups: alone, with the MCP server and the skills, and with the hooks
+and the gate as well. In 6 tasks the app already has code for part of the work; the other 2 are controls that need
+new code.
 
 | | Alone | Server and skills | With hooks and gate |
 | --- | --- | --- | --- |
