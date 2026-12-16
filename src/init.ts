@@ -12,8 +12,8 @@ export interface InitOptions {
   agents?: readonly OtherAgent[];
 }
 
-/** Agents with a server file of their own. Claude Code and VS Code share `.mcp.json`. */
-export type OtherAgent = 'cursor' | 'codex';
+/** Agents that need something Claude Code does not. All but VS Code have a server file of their own. */
+export type OtherAgent = 'cursor' | 'codex' | 'vscode';
 
 export interface InitReport {
   /** Files written, relative to the repo; empty when everything was in place. */
@@ -138,6 +138,9 @@ export function initRepo(root: string, options: InitOptions): InitReport {
   const merged = { ...settings, hooks };
   if (JSON.stringify(merged) !== JSON.stringify(settings)) files.set(settingsFile, `${JSON.stringify(merged, null, 2)}\n`);
 
+  // A .vscode folder says little: many repos have one for its settings alone.
+  const uses = (agent: OtherAgent): boolean =>
+    options.agents?.includes(agent) === true || (agent !== 'vscode' && existsSync(path.join(root, `.${agent}`)));
   const next: string[] = [];
   if (isShared) {
     next.push('Start Claude Code in this folder and approve the reuse-index server when it asks.');
@@ -147,7 +150,6 @@ export function initRepo(root: string, options: InitOptions): InitReport {
     const withServer = { ...mcp, mcpServers: { ...mcp.mcpServers, 'reuse-index': server } };
     if (JSON.stringify(withServer) !== JSON.stringify(mcp)) files.set('.mcp.json', `${JSON.stringify(withServer, null, 2)}\n`);
 
-    const uses = (agent: OtherAgent): boolean => options.agents?.includes(agent) === true || existsSync(path.join(root, `.${agent}`));
     if (uses('cursor')) {
       const cursor = readJson(root, '.cursor/mcp.json', mcpSchema);
       const forCursor = { command: 'node', args: ['${workspaceFolder}/node_modules/reuse-index/dist/bin.js', 'mcp', '--root', '${workspaceFolder}'] };
@@ -186,12 +188,16 @@ export function initRepo(root: string, options: InitOptions): InitReport {
   };
   for (const [rel, text] of files) write(rel, text);
 
-  for (const skill of ['reuse-first', 'index-summaries']) {
-    const from = path.join(options.packageDir, 'skills', skill);
-    const rel = `.claude/skills/${skill}/SKILL.md`;
-    if (!existsSync(from) || current(rel) === readFileSync(path.join(from, 'SKILL.md'), 'utf8')) continue;
-    cpSync(from, path.join(root, '.claude/skills', skill), { recursive: true });
-    changed.push(rel);
+  // Cursor reads .claude/skills too.
+  const skillDirs = ['.claude/skills', ...(uses('codex') ? ['.agents/skills'] : []), ...(uses('vscode') ? ['.github/skills'] : [])];
+  for (const dir of skillDirs) {
+    for (const skill of ['reuse-first', 'index-summaries']) {
+      const from = path.join(options.packageDir, 'skills', skill);
+      const rel = `${dir}/${skill}/SKILL.md`;
+      if (!existsSync(from) || current(rel) === readFileSync(path.join(from, 'SKILL.md'), 'utf8')) continue;
+      cpSync(from, path.join(root, dir, skill), { recursive: true });
+      changed.push(rel);
+    }
   }
 
   if (options.gitHooks) {

@@ -148,6 +148,32 @@ describe('initRepo', () => {
     expect(existsSync(path.join(asked, '.cursor/mcp.json')) && existsSync(path.join(asked, '.codex/config.toml'))).toBe(true);
   });
 
+  const WITH_SKILLS = {
+    ...INSTALLED,
+    ...Object.fromEntries(['reuse-first', 'index-summaries'].map((s) => [`node_modules/reuse-index/skills/${s}/SKILL.md`, read(PACKAGE, `skills/${s}/SKILL.md`)])),
+  };
+
+  it('adds the skills where each agent looks for them', () => {
+    const skills = (dir: string): string[] => ['reuse-first', 'index-summaries'].map((name) => `${dir}/${name}/SKILL.md`);
+    for (const [agent, dir] of [['codex', '.agents/skills'], ['vscode', '.github/skills']] as const) {
+      const root = repo(WITH_SKILLS);
+      expect(initRepo(root, { ...installed(root), agents: [agent] }).changed).toEqual(expect.arrayContaining([...skills('.claude/skills'), ...skills(dir)]));
+      expect(read(root, `${dir}/reuse-first/SKILL.md`)).toBe(read(PACKAGE, 'skills/reuse-first/SKILL.md'));
+      expect(initRepo(root, { ...installed(root), agents: [agent] }).changed).toEqual([]);
+    }
+    // Cursor reads .claude/skills as well, and would list a second copy twice.
+    const cursor = repo({ ...WITH_SKILLS, '.vscode/settings.json': '{}' });
+    initRepo(cursor, { ...installed(cursor), agents: ['cursor'] });
+    expect(existsSync(path.join(cursor, '.agents')) || existsSync(path.join(cursor, '.github'))).toBe(false);
+  });
+
+  it('updates a skill in every place after an update of the package', () => {
+    const old = { '.claude/skills/reuse-first/SKILL.md': 'old', '.agents/skills/reuse-first/SKILL.md': 'old' };
+    const root = repo({ ...WITH_SKILLS, ...old, '.codex/config.toml': '' });
+    initRepo(root, installed(root));
+    for (const rel of Object.keys(old)) expect(read(root, rel)).toBe(read(PACKAGE, 'skills/reuse-first/SKILL.md'));
+  });
+
   it('keeps a Codex server of that name the user added', () => {
     const mine = '[mcp_servers.reuse-index]\ncommand = "mine"\n';
     const root = repo({ ...INSTALLED, '.codex/config.toml': mine });
