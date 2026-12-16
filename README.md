@@ -96,7 +96,10 @@ Queries are phrased without the target's name. `recallAt3` ignores the score flo
 | Embedder | Repo | recall@3 | above floor |
 | --- | --- | --- | --- |
 | hash (lexical, tests only) | sample fixture, 8 queries | 0.875 | 0 |
-| Qwen3-Embedding-0.6B | sample fixture, 8 queries | not yet run | not yet run |
+| Qwen3-Embedding-0.6B (q8, 256 dims) | sample fixture, 8 queries | 1.0 | 0.75 |
+
+With the real model, two expected units are in the top 3 but score below the default `floorScore` of
+0.6, so a normal query would drop them: `humanizeMs` (0.513) and `ReportStore` (0.599).
 
 The fixture has about 10 units, so top-3 recall there says little. The real measure is a seeded
 eval on a production repo (milestone 3).
