@@ -11,6 +11,8 @@ const stem = (word: string): string => (word.length > 3 ? word.replace(/s$/, '')
 
 /** True when a summary says nothing the name does not, e.g. "Avatar component." for `Avatar`. */
 export function isTrivialSummary(summary: string, name: string): boolean {
+  // `tokens` reads ASCII only, so it cannot judge text in other scripts.
+  if (/[^\p{ASCII}]/u.test(summary) && /\p{L}/u.test(summary.replace(/\p{ASCII}/gu, ''))) return false;
   const known = new Set(tokens(name).map(stem));
   return tokens(summary).every((word) => FILLER.has(word) || known.has(stem(word)));
 }

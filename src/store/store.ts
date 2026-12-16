@@ -201,9 +201,10 @@ export function openStore(indexDir: string, dims: number, options: OpenOptions =
 
   const q = {
     insertUnit: db.prepare<[string, string, string]>('insert or replace into units(id, file, json) values (?, ?, ?)'),
-    deleteUnitFts: db.prepare<[string]>('delete from units_fts where id = ?'),
-    insertFts: db.prepare<[string, string, string, string, string]>(
-      'insert into units_fts(id, name, summary, signature, idents) values (?, ?, ?, ?, ?)',
+    // By rowid, which units_fts shares with units: its id column has no index.
+    deleteUnitFts: db.prepare<[string]>('delete from units_fts where rowid = (select rowid from units where id = ?)'),
+    insertFts: db.prepare<[number | bigint, string, string, string, string, string]>(
+      'insert into units_fts(rowid, id, name, summary, signature, idents) values (?, ?, ?, ?, ?, ?)',
     ),
     deleteVec: db.prepare<[string]>('delete from units_vec where id = ?'),
     insertVec: db.prepare<[string, Buffer]>('insert into units_vec(id, embedding) values (?, ?)'),
@@ -258,11 +259,11 @@ export function openStore(indexDir: string, dims: number, options: OpenOptions =
       if (embedding.length !== dims) throw new Error(`embedding has ${embedding.length} dims, store expects ${dims}`);
       db.transaction(() => {
         removeIds([unit.id]);
-        q.insertUnit.run(unit.id, owner, JSON.stringify(unit));
+        const { lastInsertRowid } = q.insertUnit.run(unit.id, owner, JSON.stringify(unit));
         // A fragment is found by its own content; its parent's name would match everything the parent does.
         const name = unit.fragment ? '' : unit.name;
         const idents = splitIdentifiers(unit.fragment ? unit.signature : `${unit.name} ${unit.file}`);
-        q.insertFts.run(unit.id, name, unit.summary, unit.signature, idents);
+        q.insertFts.run(lastInsertRowid, unit.id, name, unit.summary, unit.signature, idents);
         q.insertVec.run(unit.id, toBlob(embedding));
       })();
     },
@@ -345,7 +346,8 @@ export function openStore(indexDir: string, dims: number, options: OpenOptions =
       q.setMeta.run(key, value);
     },
     transaction(fn) {
-      db.transaction(fn)();
+      // Takes the write lock first, so what `fn` reads cannot change before it writes.
+      db.transaction(fn).immediate();
     },
     close() {
       if (db.open) db.close();

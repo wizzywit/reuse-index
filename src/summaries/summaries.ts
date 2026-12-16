@@ -43,6 +43,7 @@ export class SummaryInputError extends Error {
 const CODE_LIMIT = 6000;
 const MAX_LENGTH = 600;
 const MAX_SENTENCES = 3;
+const CHANGED = 'the code changed; list pending units again';
 
 const entriesSchema = z.array(z.object({ id: z.string(), bodyHash: z.string(), summary: z.string() }));
 
@@ -102,37 +103,46 @@ export async function applySummaries(
   const store = openIndex(config);
   try {
     const rejected: ApplyReport['rejected'] = [];
-    const accepted = new Map<string, string>();
+    const accepted = new Map<string, { id: string; summary: string }>();
     for (const { id, bodyHash, summary } of parsed.data) {
       const unit = store.get(id);
       const text = summary.replace(/\s+/g, ' ').trim();
       let reason: string | null = null;
       if (!unit) reason = 'no such unit';
-      else if (unit.bodyHash !== bodyHash) reason = 'the code changed; list pending units again';
+      else if (unit.bodyHash !== bodyHash) reason = CHANGED;
       else if (!acceptsGenerated(unit)) reason = 'the unit is described by its own docs';
       else reason = problemWith(text, unit);
-      if (reason === null) accepted.set(bodyHash, text);
+      if (reason === null) accepted.set(bodyHash, { id, summary: text });
       else rejected.push({ id, reason });
     }
 
     // Copies of the same code share the summary.
-    const updated = store.allUnits().flatMap((u): Unit[] => {
-      const summary = accepted.get(u.bodyHash);
-      return summary === undefined || !acceptsGenerated(u) ? [] : [{ ...u, summary, summarySource: 'generated' }];
+    const describe = (u: Unit): Unit | undefined => {
+      const summary = acceptsGenerated(u) ? accepted.get(u.bodyHash)?.summary : undefined;
+      return summary === undefined ? undefined : { ...u, summary, summarySource: 'generated' };
+    };
+    const described = store.allUnits().flatMap((u) => describe(u) ?? []);
+    if (described.length === 0) return { applied: 0, rejected };
+
+    const embedder = deps.embedder ?? (await createEmbedder(config));
+    const texts = [...new Set(described.map(documentText))];
+    const vectors = await embedder.embedDocuments(texts);
+    const vectorByText = new Map(texts.map((text, i) => [text, vectors[i]]));
+    const written = new Set<string>();
+    store.transaction(() => {
+      // A build may have finished while the summaries were embedded, so only units that are still the same count.
+      for (const { id } of described) {
+        const current = store.get(id);
+        const unit = current && describe(current);
+        const vector = unit && vectorByText.get(documentText(unit));
+        if (!unit || !vector) continue;
+        store.putSummary(unit.bodyHash, unit.summary);
+        store.upsert(unit, vector);
+        written.add(unit.bodyHash);
+      }
     });
-    if (updated.length > 0) {
-      const embedder = deps.embedder ?? (await createEmbedder(config));
-      const vectors = await embedder.embedDocuments(updated.map(documentText));
-      store.transaction(() => {
-        for (const [hash, summary] of accepted) store.putSummary(hash, summary);
-        updated.forEach((u, i) => {
-          const vector = vectors[i];
-          if (!vector) throw new Error(`no embedding for ${u.id}`);
-          store.upsert(u, vector);
-        });
-      });
-    }
-    return { applied: accepted.size, rejected };
+    for (const [hash, { id }] of accepted) if (!written.has(hash)) rejected.push({ id, reason: CHANGED });
+    return { applied: written.size, rejected };
   } finally {
     store.close();
   }

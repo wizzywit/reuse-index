@@ -130,6 +130,28 @@ describe('store', () => {
     expect(sims.has('missing')).toBe(false);
   });
 
+  it('writes thousands of units in linear time', () => {
+    const { store } = fresh();
+    const write = (from: number, count: number): number => {
+      const started = performance.now();
+      store.transaction(() => {
+        for (let i = from; i < from + count; i++) {
+          store.upsert({ ...a, id: `f${i}#x`, file: `f${i}`, summary: `Number ${i}` }, vec(1, 0, 0, 0));
+        }
+      });
+      return performance.now() - started;
+    };
+    write(0, 500);
+    const early = write(500, 500);
+    write(1000, 9000);
+    const late = write(10000, 500);
+    expect(late).toBeLessThan(early * 3);
+    store.upsert({ ...a, id: 'f7#x', file: 'f7', summary: 'replaced' }, vec(1, 0, 0, 0));
+    expect(store.keywordSearch('replaced', 5).map((h) => h.id)).toEqual(['f7#x']);
+    store.deleteFile('f7');
+    expect(store.keywordSearch('replaced', 5)).toEqual([]);
+  });
+
   it('matches word prefixes in keyword search', () => {
     const { store } = fresh();
     seed(store);

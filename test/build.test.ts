@@ -86,6 +86,14 @@ describe('buildIndex', () => {
     expect(again.unitsEmbedded).toBe(first.unitsEmbedded);
   });
 
+  it('indexes everything when asked for some paths of an outdated index', async () => {
+    const { config } = sampleRepo();
+    const first = await buildIndex(config);
+    const changed = { ...config, fragments: { minLines: 3, minComplexity: 8 } };
+    const report = await buildIndex(changed, { paths: ['packages/utils/src/time.ts'] });
+    expect(report.filesScanned).toBe(first.filesScanned);
+  });
+
   it('removes units of deleted files', async () => {
     const { root, config } = sampleRepo();
     await buildIndex(config);

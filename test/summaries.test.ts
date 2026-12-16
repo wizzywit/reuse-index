@@ -45,6 +45,8 @@ describe('isTrivialSummary', () => {
   it.each([
     ['Round user image with initials fallback.', 'Avatar'],
     ['Gets the user name from the session cookie.', 'getUserName'],
+    ['日付を和暦の文字列に変換する。', 'toWareki'],
+    ['Avatar コンポーネント、イニシャル付き', 'Avatar'],
   ])('%j adds something to %s', (summary, name) => {
     expect(isTrivialSummary(summary, name)).toBe(false);
   });
@@ -143,6 +145,50 @@ describe('applySummaries', () => {
     const report = await applySummaries(config, [{ id, bodyHash, summary }]);
     expect(report.applied).toBe(0);
     expect(report.rejected[0]?.reason).toMatch(reason);
+  });
+
+  it('does not bring back a unit that was removed while it was embedding', async () => {
+    const { root, config } = await built();
+    const { id, bodyHash } = pendingUnit(config, CLOCK);
+    const inner = new HashEmbedder(config.dims);
+    const embedder = {
+      dims: inner.dims,
+      embedQuery: (t: string) => inner.embedQuery(t),
+      embedDocuments: async (t: readonly string[]) => {
+        writeFileSync(path.join(root, 'packages/utils/src/time.ts'), 'export const other = (): number => 1;\n');
+        await buildIndex(config);
+        return inner.embedDocuments(t);
+      },
+    };
+    const report = await applySummaries(config, [{ id, bodyHash, summary: SUMMARY }], { embedder });
+    expect(report).toEqual({ applied: 0, rejected: [{ id, reason: 'the code changed; list pending units again' }] });
+    const store = openIndex(config);
+    expect(store.get(CLOCK)).toBeUndefined();
+    store.close();
+  });
+
+  it('keeps a summary that was applied while a build was embedding', async () => {
+    const { root, config } = await built();
+    const { id, bodyHash } = pendingUnit(config, CLOCK);
+    const file = path.join(root, 'packages/utils/src/time.ts');
+    writeFileSync(file, `${readFileSync(file, 'utf8')}\nexport const added = (): number => 1;\n`);
+    const inner = new HashEmbedder(config.dims);
+    let applied = false;
+    const embedder = {
+      dims: inner.dims,
+      embedQuery: (t: string) => inner.embedQuery(t),
+      embedDocuments: async (t: readonly string[]) => {
+        if (!applied) {
+          applied = true;
+          await applySummaries(config, [{ id, bodyHash, summary: SUMMARY }]);
+        }
+        return inner.embedDocuments(t);
+      },
+    };
+    await buildIndex(config, { embedder });
+    const store = openIndex(config);
+    expect(store.get(CLOCK)?.summary).toBe(SUMMARY);
+    store.close();
   });
 
   it('does not count abbreviations or decimals as sentences', async () => {

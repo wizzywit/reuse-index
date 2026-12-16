@@ -111,9 +111,11 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
       Object.entries(fileErrorsSchema.parse(JSON.parse(store.getMeta(META_FILE_ERRORS) ?? '{}'))),
     );
 
-    const scanned = scan(config, options.paths);
+    // A new or reset index has nothing for the other files yet, so a partial build would hide them.
+    const paths = known.size === 0 ? undefined : options.paths;
+    const scanned = scan(config, paths);
     const scannedSet = new Set(scanned);
-    const candidates = options.paths ? options.paths.map((p) => p.split(path.sep).join('/')) : [...known.keys()];
+    const candidates = paths ? paths.map((p) => p.split(path.sep).join('/')) : [...known.keys()];
     const removed = candidates.filter((f) => known.has(f) && !scannedSet.has(f) && !f.startsWith(DEPENDENCY));
     const allowed = new Set(config.allowlistDeps.map((name) => DEPENDENCY + name));
     const removedDependencies = [...known.keys()].filter((f) => f.startsWith(DEPENDENCY) && !allowed.has(f));
@@ -128,20 +130,13 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
     const project = createProject(config.root);
     const sources = changed.map((c) => ({ ...c, sf: project.addSourceFileAtPath(path.join(config.root, c.file)) }));
 
-    const parsed: ParsedFile[] = options.paths ? [] : parseDependencies(config, workspace, known, fileErrors);
+    const parsed: ParsedFile[] = paths ? [] : parseDependencies(config, workspace, known, fileErrors);
     const brokenHashes: { file: string; hash: string }[] = [];
     for (const { file, hash, sf } of sources) {
       try {
         const error = syntaxError(project, sf);
         if (error !== null) throw new Error(error);
-        const units = extractUnits(sf, config.root, config.fragments).map((u): Unit => {
-          const generated = u.summarySource === 'jsdoc' ? undefined : store.getSummary(u.bodyHash);
-          return {
-            ...u,
-            pkg: workspace.packageOf(u.file).name,
-            ...(generated !== undefined && { summary: generated, summarySource: 'generated' }),
-          };
-        });
+        const units = extractUnits(sf, config.root, config.fragments).map((u) => ({ ...u, pkg: workspace.packageOf(u.file).name }));
         parsed.push({ file, hash, units });
         fileErrors.delete(file);
       } catch (err) {
@@ -150,7 +145,6 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
       }
     }
 
-    const allUnits = parsed.flatMap((p) => p.units);
     // Keyed by text, so a unit that only moved or was renamed by its line range keeps its vector.
     const vectorByText = new Map<string, Float32Array>();
     for (const { file } of parsed) {
@@ -159,12 +153,24 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
         if (vector) vectorByText.set(documentText(old), vector);
       }
     }
-    const missing = allUnits.filter((u) => !vectorByText.has(documentText(u)));
-    const vectors = await embedder.embedDocuments(missing.map(documentText));
-    missing.forEach((u, i) => {
-      const vector = vectors[i];
-      if (vector) vectorByText.set(documentText(u), vector);
-    });
+    const withSummary = (u: Unit): Unit => {
+      const generated = u.origin === 'source' && u.summarySource !== 'jsdoc' ? store.getSummary(u.bodyHash) : undefined;
+      return generated === undefined ? u : { ...u, summary: generated, summarySource: 'generated' };
+    };
+    // Repeats when a summary was applied while embedding, which would otherwise be overwritten.
+    let unitsEmbedded = 0;
+    for (;;) {
+      for (const p of parsed) p.units = p.units.map(withSummary);
+      const missing = parsed.flatMap((p) => p.units).filter((u) => !vectorByText.has(documentText(u)));
+      if (missing.length === 0) break;
+      unitsEmbedded += missing.length;
+      const vectors = await embedder.embedDocuments(missing.map(documentText));
+      missing.forEach((u, i) => {
+        const vector = vectors[i];
+        if (!vector) throw new Error(`no embedding for ${u.id}`);
+        vectorByText.set(documentText(u), vector);
+      });
+    }
 
     store.transaction(() => {
       for (const file of [...removed, ...removedDependencies]) {
@@ -187,8 +193,8 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
       filesScanned: scanned.length,
       filesChanged: changed.length,
       filesRemoved: removed.length,
-      unitsWritten: allUnits.length,
-      unitsEmbedded: missing.length,
+      unitsWritten: parsed.reduce((n, p) => n + p.units.length, 0),
+      unitsEmbedded,
       errors: [...fileErrors].map(([file, message]) => ({ file, message })).sort((a, b) => a.file.localeCompare(b.file)),
       ms: Math.round(performance.now() - started),
     };

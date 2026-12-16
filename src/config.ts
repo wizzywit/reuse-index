@@ -74,8 +74,8 @@ export class ConfigError extends Error {
   }
 }
 
-/** Raise when stored units change shape, so older indexes are rebuilt. */
-const INDEX_VERSION = 2;
+/** Raise when stored units or their vectors change, so older indexes are rebuilt. */
+const INDEX_VERSION = 4;
 
 /** Identifies every setting that changes what the index stores, apart from `dims`. */
 export function buildKeyOf(config: Config): string {

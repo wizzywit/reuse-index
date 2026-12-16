@@ -136,7 +136,7 @@ export function extractUnits(
       const name = decl.getName();
       const { fingerprint, kind } = fingerprintOf(fn, name);
       const signature = `const ${name} = ${headerText(fn, fn)}`;
-      push(statement, name, name, kind, statement.isExported(), statement.getJsDocs(), signature, fingerprint, fn);
+      push(statement, name, name, kind, decl.isExported(), statement.getJsDocs(), signature, fingerprint, fn);
     }
   }
 
