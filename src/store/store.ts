@@ -65,7 +65,7 @@ const unitSchema = z.object({
   signature: z.string(),
   typeFingerprint: z.string(),
   summary: z.string(),
-  summarySource: z.enum(['jsdoc', 'comment', 'none']),
+  summarySource: z.enum(['jsdoc', 'generated', 'comment', 'none']),
   deprecated: z.boolean(),
   replacement: z.string().nullable(),
   code: z.string(),

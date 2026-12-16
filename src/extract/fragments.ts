@@ -7,6 +7,7 @@ import {
   type MethodDeclaration,
   type Statement,
 } from 'ts-morph';
+import { isTrivialSummary } from '../summaries/trivial.js';
 import type { FragmentShape, Unit } from '../types.js';
 import { normalizeType, typeFingerprint } from './fingerprint.js';
 import { bodyHash } from './hash.js';
@@ -181,7 +182,7 @@ function fragment(nodes: readonly Node[], shape: FragmentShape, fn: FunctionLike
     signature: `(${params.join(', ')}) => ${returnText}`,
     typeFingerprint: typeFingerprint(types.map((type) => ({ type, optional: false })), returns),
     summary,
-    summarySource: summary === '' ? 'none' : 'comment',
+    summarySource: isTrivialSummary(summary, '') ? 'none' : 'comment',
     code,
     bodyHash: bodyHash(code),
     fragment: {

@@ -30,7 +30,8 @@ export interface Unit {
   signature: string;
   typeFingerprint: string;
   summary: string;
-  summarySource: 'jsdoc' | 'comment' | 'none';
+  /** `none` also covers JSDoc that only repeats the name. */
+  summarySource: 'jsdoc' | 'generated' | 'comment' | 'none';
   deprecated: boolean;
   replacement: string | null;
   code: string;

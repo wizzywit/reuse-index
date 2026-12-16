@@ -6,6 +6,7 @@ import { buildIndex, META_LAST_REPORT } from './index/build.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createServer } from './mcp/server.js';
 import { createSearcher, IndexMissingError, QueryValidationError } from './search/search.js';
+import { applySummaries, pendingSummaries, SummaryInputError, type PendingOptions } from './summaries/summaries.js';
 import type { Query } from './types.js';
 import { openStore, storeExists, StoreMismatchError, type Store } from './store/store.js';
 
@@ -18,9 +19,19 @@ commands:
   status   show index stats and files that failed to parse
   query    find reusable code: --intent <text> and/or --code-file <path>,
            optional --file <path the new code goes in> and --k <1-10>
+  summaries pending   list units without a summary: [--limit <n>] [--path <prefix>]
+  summaries apply     store written summaries: --input <file>
   mcp      run the MCP server on stdio`;
 
 const json = (value: unknown): string => JSON.stringify(value, null, 2);
+
+function readJson(file: string): unknown {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new SummaryInputError(`cannot read ${file}: ${err instanceof Error ? err.message.replace(/\s+/g, ' ') : String(err)}`);
+  }
+}
 
 export async function runCli(argv: readonly string[], out: Writer): Promise<number> {
   try {
@@ -43,9 +54,13 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       'code-file': { type: 'string' },
       file: { type: 'string' },
       k: { type: 'string' },
+      limit: { type: 'string' },
+      path: { type: 'string' },
+      input: { type: 'string' },
     },
   });
-  const [command] = positionals;
+  const [command, action] = positionals;
+  const str = (v: string | boolean | undefined): string | undefined => (typeof v === 'string' ? v : undefined);
   const root = path.resolve(typeof values.root === 'string' ? values.root : process.cwd());
 
   switch (command) {
@@ -78,7 +93,6 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       return 0;
     }
     case 'query': {
-      const str = (v: string | boolean | undefined): string | undefined => (typeof v === 'string' ? v : undefined);
       const codeFile = str(values['code-file']);
       const kText = str(values.k);
       const query: Query = {};
@@ -103,6 +117,34 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
         }
         throw err;
       }
+    }
+    case 'summaries': {
+      try {
+        if (action === 'pending') {
+          const limit = str(values.limit);
+          const prefix = str(values.path);
+          if (limit !== undefined && !/^[1-9]\d*$/.test(limit)) throw new SummaryInputError('--limit must be a positive integer');
+          const options: PendingOptions = {};
+          if (limit !== undefined) options.limit = Number(limit);
+          if (prefix !== undefined) options.path = prefix;
+          out(json(pendingSummaries(loadConfig(root), options)));
+          return 0;
+        }
+        if (action === 'apply') {
+          const input = str(values.input);
+          if (input === undefined) throw new SummaryInputError('summaries apply needs --input <file>');
+          out(json(await applySummaries(loadConfig(root), readJson(path.resolve(input)))));
+          return 0;
+        }
+      } catch (err) {
+        if (err instanceof SummaryInputError || err instanceof IndexMissingError) {
+          out(err.message);
+          return err instanceof SummaryInputError ? 2 : 1;
+        }
+        throw err;
+      }
+      out(USAGE);
+      return 2;
     }
     case 'mcp': {
       const mcp = createServer(loadConfig(root));

@@ -100,10 +100,14 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
       try {
         const error = syntaxError(project, sf);
         if (error !== null) throw new Error(error);
-        const units = extractUnits(sf, config.root, config.fragments).map((u) => ({
-          ...u,
-          pkg: workspace.packageOf(u.file).name,
-        }));
+        const units = extractUnits(sf, config.root, config.fragments).map((u): Unit => {
+          const generated = u.summarySource === 'jsdoc' ? undefined : store.getSummary(u.bodyHash);
+          return {
+            ...u,
+            pkg: workspace.packageOf(u.file).name,
+            ...(generated !== undefined && { summary: generated, summarySource: 'generated' }),
+          };
+        });
         parsed.push({ file, hash, units });
         fileErrors.delete(file);
       } catch (err) {

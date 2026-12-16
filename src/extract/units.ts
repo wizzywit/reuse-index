@@ -8,6 +8,7 @@ import {
   type JSDoc,
   type SourceFile,
 } from 'ts-morph';
+import { isTrivialSummary } from '../summaries/trivial.js';
 import type { Unit, UnitKind } from '../types.js';
 import { normalizeType, typeFingerprint } from './fingerprint.js';
 import { DEFAULT_FRAGMENT_LIMITS, splitUnit, type FragmentLimits, type FunctionLike } from './fragments.js';
@@ -110,7 +111,7 @@ export function extractUnits(
       signature,
       typeFingerprint: fingerprint,
       summary: doc.summary,
-      summarySource: doc.summary === '' ? 'none' : 'jsdoc',
+      summarySource: isTrivialSummary(doc.summary, name) ? 'none' : 'jsdoc',
       deprecated: doc.deprecated,
       replacement: doc.replacement,
       code,
