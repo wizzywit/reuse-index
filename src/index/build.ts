@@ -100,7 +100,7 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
       try {
         const error = syntaxError(project, sf);
         if (error !== null) throw new Error(error);
-        const units = extractUnits(sf, config.root).map((u) => ({
+        const units = extractUnits(sf, config.root, config.fragments).map((u) => ({
           ...u,
           pkg: workspace.packageOf(u.file).name,
         }));

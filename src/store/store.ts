@@ -56,7 +56,7 @@ export interface Store {
 const unitSchema = z.object({
   id: z.string(),
   name: z.string(),
-  kind: z.enum(['function', 'component', 'hook', 'type', 'class', 'method']),
+  kind: z.enum(['function', 'component', 'hook', 'type', 'class', 'method', 'fragment']),
   file: z.string(),
   startLine: z.number(),
   endLine: z.number(),
@@ -65,11 +65,20 @@ const unitSchema = z.object({
   signature: z.string(),
   typeFingerprint: z.string(),
   summary: z.string(),
-  summarySource: z.enum(['jsdoc', 'none']),
+  summarySource: z.enum(['jsdoc', 'comment', 'none']),
   deprecated: z.boolean(),
   replacement: z.string().nullable(),
   code: z.string(),
   bodyHash: z.string(),
+  fragment: z
+    .object({
+      parentId: z.string(),
+      shape: z.enum(['statements', 'hooks', 'jsx']),
+      freeVars: z.array(z.string()),
+      writesOuter: z.boolean(),
+      usesThis: z.boolean(),
+    })
+    .nullable(),
 }) satisfies z.ZodType<Unit>;
 
 /** Every token quoted, prefix-matched and OR-ed, so user text can never be read as FTS5 syntax. */
@@ -239,7 +248,10 @@ export function openStore(indexDir: string, dims: number, options: OpenOptions =
       db.transaction(() => {
         removeIds([unit.id]);
         q.insertUnit.run(unit.id, owner, JSON.stringify(unit));
-        q.insertFts.run(unit.id, unit.name, unit.summary, unit.signature, splitIdentifiers(`${unit.name} ${unit.file}`));
+        // A fragment is found by its own content; its parent's name would match everything the parent does.
+        const name = unit.fragment ? '' : unit.name;
+        const idents = splitIdentifiers(unit.fragment ? unit.signature : `${unit.name} ${unit.file}`);
+        q.insertFts.run(unit.id, name, unit.summary, unit.signature, idents);
         q.insertVec.run(unit.id, toBlob(embedding));
       })();
     },

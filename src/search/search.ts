@@ -44,7 +44,7 @@ export function fingerprintOfCode(code: string): string | null {
     compilerOptions: { strict: true, jsx: ts.JsxEmit.ReactJSX },
   });
   const sf = snippetProject.createSourceFile('/query.tsx', code, { overwrite: true });
-  return extractUnits(sf, '/').find((u) => u.typeFingerprint !== '')?.typeFingerprint ?? null;
+  return extractUnits(sf, '/', null).find((u) => u.typeFingerprint !== '')?.typeFingerprint ?? null;
 }
 
 /** Weights without the fingerprint term, rescaled to keep the same total. */
@@ -56,6 +56,7 @@ function weightsWithoutFingerprint(w: Weights): Weights {
 }
 
 function verdictFor(unit: Unit, file: string | undefined, workspace: Workspace, reachable: boolean): Verdict | null {
+  if (unit.fragment) return file === undefined || workspace.canImport(file, unit.pkg) ? 'extract' : 'promote';
   if (file === undefined) return unit.exported ? 'reuse' : 'export-and-reuse';
   if (!unit.exported) return workspace.packageOf(file).name === unit.pkg ? 'export-and-reuse' : null;
   if (!workspace.canImport(file, unit.pkg)) return 'promote';
@@ -145,16 +146,26 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
           kind: unit.kind,
           file: unit.file,
           startLine: unit.startLine,
+          endLine: unit.endLine,
           importPath: target.importPath,
-          importName: target.importName,
+          importName: unit.fragment ? null : target.importName,
           signature: unit.signature,
           summary: unit.summary,
           score: Math.round(score * 1000) / 1000,
           verdict,
           parts,
+          fragment: unit.fragment,
         });
       }
-      return candidates.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, limit);
+      // A large unit and its parts often match together; the best of them speaks for all, the whole unit on a tie.
+      const families = new Set<string>();
+      return candidates
+        .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+        .filter((c) => {
+          const family = c.fragment?.parentId ?? c.id;
+          return !families.has(family) && families.add(family);
+        })
+        .slice(0, limit);
     },
     close() {
       store.close();

@@ -1,4 +1,18 @@
-export type UnitKind = 'function' | 'component' | 'hook' | 'type' | 'class' | 'method';
+export type UnitKind = 'function' | 'component' | 'hook' | 'type' | 'class' | 'method' | 'fragment';
+
+/** `statements`: a block of logic. `hooks`: a candidate custom hook. `jsx`: a candidate sub-component. */
+export type FragmentShape = 'statements' | 'hooks' | 'jsx';
+
+/** What extracting a part of a larger unit would involve. */
+export interface FragmentInfo {
+  parentId: string;
+  shape: FragmentShape;
+  /** Variables of the parent it uses; they would become parameters. */
+  freeVars: string[];
+  /** Assigns to a variable declared outside the fragment. */
+  writesOuter: boolean;
+  usesThis: boolean;
+}
 
 /** One indexed unit of code: a function, component, hook, class, method or type. */
 export interface Unit {
@@ -16,14 +30,16 @@ export interface Unit {
   signature: string;
   typeFingerprint: string;
   summary: string;
-  summarySource: 'jsdoc' | 'none';
+  summarySource: 'jsdoc' | 'comment' | 'none';
   deprecated: boolean;
   replacement: string | null;
   code: string;
   bodyHash: string;
+  /** Set when the unit is a part of a larger one. */
+  fragment: FragmentInfo | null;
 }
 
-export type Verdict = 'reuse' | 'export-and-reuse' | 'promote';
+export type Verdict = 'reuse' | 'export-and-reuse' | 'extract' | 'promote';
 
 export interface ScoreParts {
   semantic: number;
@@ -37,6 +53,7 @@ export interface Candidate {
   kind: UnitKind;
   file: string;
   startLine: number;
+  endLine: number;
   /** Specifier to import it from, as seen from the query's `file`. */
   importPath: string;
   /** Name to import, `default` for a default export; null when it has to be exported first. */
@@ -46,6 +63,7 @@ export interface Candidate {
   score: number;
   verdict: Verdict;
   parts: ScoreParts;
+  fragment: FragmentInfo | null;
 }
 
 export interface Query {

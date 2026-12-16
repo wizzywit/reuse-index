@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { DEFAULT_FRAGMENT_LIMITS, type FragmentLimits } from './extract/fragments.js';
 
 export interface Weights {
   semantic: number;
@@ -20,6 +21,7 @@ export interface Config {
   gateScore: number;
   maxCandidates: number;
   weights: Weights;
+  fragments: FragmentLimits;
 }
 
 export const CONFIG_FILE = 'reuse-index.config.json';
@@ -56,6 +58,10 @@ const fileSchema = z
       fingerprint: z.number().min(0),
       keyword: z.number().min(0),
     }),
+    fragments: z
+      .object({ minLines: z.number().int().positive(), minComplexity: z.number().int().positive() })
+      .partial()
+      .strict(),
   })
   .partial()
   .strict();
@@ -73,7 +79,7 @@ const INDEX_VERSION = 2;
 
 /** Identifies every setting that changes what the index stores, apart from `dims`. */
 export function buildKeyOf(config: Config): string {
-  return JSON.stringify({ version: INDEX_VERSION, model: config.model });
+  return JSON.stringify({ version: INDEX_VERSION, model: config.model, fragments: config.fragments });
 }
 
 function readOverrides(file: string): z.infer<typeof fileSchema> {
@@ -104,5 +110,9 @@ export function loadConfig(root: string): Config {
     gateScore: overrides.gateScore ?? 0.85,
     maxCandidates: overrides.maxCandidates ?? 3,
     weights: overrides.weights ?? { semantic: 0.6, fingerprint: 0.25, keyword: 0.15 },
+    fragments: {
+      minLines: overrides.fragments?.minLines ?? DEFAULT_FRAGMENT_LIMITS.minLines,
+      minComplexity: overrides.fragments?.minComplexity ?? DEFAULT_FRAGMENT_LIMITS.minComplexity,
+    },
   };
 }

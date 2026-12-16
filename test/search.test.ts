@@ -1,4 +1,4 @@
-import { appendFileSync, mkdtempSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -115,6 +115,66 @@ describe('findReusable', () => {
     expect(fingerprintOfCode('export const a = (n: number): string => String(n);')).toBe('(number) -> string');
     expect(fingerprintOfCode('export const b = (s: string): boolean => s === "";')).toBe('(string) -> boolean');
     expect(fingerprintOfCode('const notAFunction = 1;')).toBeNull();
+  });
+
+  describe('fragments', () => {
+    const LONG = `export function buildReport(rows: string[], title: string): string {
+  const header = title.toUpperCase();
+
+  // Removes duplicate rows, ignoring letter case.
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const row of rows) {
+    const key = row.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(row);
+  }
+
+  return header + clean.join();
+}
+`;
+    const withFragments = async (): Promise<Searcher> => {
+      const repo = sampleRepo();
+      writeFileSync(path.join(repo.root, 'packages/utils/src/report.ts'), LONG);
+      const cfg = { ...repo.config, floorScore: 0, fragments: { minLines: 10, minComplexity: 8 } };
+      await buildIndex(cfg);
+      return createSearcher(cfg);
+    };
+
+    it('returns the matching part of a larger unit with verdict extract', async () => {
+      const s = await withFragments();
+      try {
+        const [top] = await s.findReusable({ intent: 'removes duplicate rows ignoring case', file: 'packages/ui/src/a.ts' });
+        expect(top?.verdict).toBe('extract');
+        expect(top?.name).toBe('buildReport > lines 5-12');
+        expect([top?.startLine, top?.endLine]).toEqual([5, 12]);
+        expect(top?.importName).toBeNull();
+        expect(top?.fragment?.freeVars).toEqual(['rows']);
+      } finally {
+        s.close();
+      }
+    });
+
+    it('suggests promote for a fragment the package cannot import', async () => {
+      const s = await withFragments();
+      try {
+        const [top] = await s.findReusable({ intent: 'removes duplicate rows ignoring case', file: 'apps/web/src/a.ts' });
+        expect(top?.verdict).toBe('promote');
+      } finally {
+        s.close();
+      }
+    });
+
+    it('returns one candidate per unit family', async () => {
+      const s = await withFragments();
+      try {
+        const found = await s.findReusable({ intent: 'build report header, remove duplicate rows', k: 10 });
+        expect(found.filter((c) => c.id.includes('#buildReport'))).toHaveLength(1);
+      } finally {
+        s.close();
+      }
+    });
   });
 
   it('applies the floor and the candidate cap', async () => {
