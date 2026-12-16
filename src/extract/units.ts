@@ -117,6 +117,7 @@ export function extractUnits(
       code,
       bodyHash: bodyHash(code),
       fragment: null,
+      origin: 'source',
     };
     units.push(unit);
     if (fn && limits) units.push(...splitUnit(fn, unit, limits));

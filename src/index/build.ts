@@ -5,9 +5,10 @@ import fg from 'fast-glob';
 import { Project, ts, type SourceFile } from 'ts-morph';
 import { z } from 'zod';
 import { buildKeyOf, type Config } from '../config.js';
+import { dependencyUnits, findDependency } from '../deps/dependencies.js';
 import { createEmbedder, documentText, type Embedder } from '../embed/embedder.js';
 import { extractUnits } from '../extract/units.js';
-import { loadWorkspace } from '../scope/workspace.js';
+import { loadWorkspace, type Workspace } from '../scope/workspace.js';
 import { openStore } from '../store/store.js';
 import type { Unit } from '../types.js';
 
@@ -36,6 +37,9 @@ export interface BuildOptions {
 
 export const META_FILE_ERRORS = 'fileErrors';
 export const META_LAST_REPORT = 'lastReport';
+
+/** Prefix of the key an allowlisted dependency is stored under, in place of a file. */
+const DEPENDENCY = 'dep:';
 
 const fileErrorsSchema = z.record(z.string(), z.string());
 
@@ -69,6 +73,33 @@ function scan(config: Config, paths: readonly string[] | undefined): string[] {
   return fg.sync(config.include, { cwd: config.root, ignore: config.exclude, dot: false }).sort();
 }
 
+interface ParsedFile {
+  file: string;
+  hash: string;
+  units: Unit[];
+}
+
+/** Parses allowlisted dependencies whose installed version is not indexed yet. */
+function parseDependencies(
+  config: Config,
+  workspace: Workspace,
+  known: ReadonlyMap<string, string>,
+  errors: Map<string, string>,
+): ParsedFile[] {
+  return config.allowlistDeps.flatMap((name) => {
+    const file = DEPENDENCY + name;
+    try {
+      const dependency = findDependency(config.root, workspace, name);
+      errors.delete(file);
+      if (known.get(file) === dependency.hash) return [];
+      return [{ file, hash: dependency.hash, units: dependencyUnits(config.root, dependency) }];
+    } catch (err) {
+      errors.set(file, err instanceof Error ? err.message : String(err));
+      return [];
+    }
+  });
+}
+
 export async function buildIndex(config: Config, options: BuildOptions = {}): Promise<BuildReport> {
   const started = performance.now();
   const embedder = options.embedder ?? (await createEmbedder(config));
@@ -83,7 +114,10 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
     const scanned = scan(config, options.paths);
     const scannedSet = new Set(scanned);
     const candidates = options.paths ? options.paths.map((p) => p.split(path.sep).join('/')) : [...known.keys()];
-    const removed = candidates.filter((f) => known.has(f) && !scannedSet.has(f));
+    const removed = candidates.filter((f) => known.has(f) && !scannedSet.has(f) && !f.startsWith(DEPENDENCY));
+    const allowed = new Set(config.allowlistDeps.map((name) => DEPENDENCY + name));
+    const removedDependencies = [...known.keys()].filter((f) => f.startsWith(DEPENDENCY) && !allowed.has(f));
+    for (const f of [...fileErrors.keys()]) if (f.startsWith(DEPENDENCY) && !allowed.has(f)) fileErrors.delete(f);
 
     const changed: { file: string; hash: string }[] = [];
     for (const file of scanned) {
@@ -94,7 +128,7 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
     const project = createProject(config.root);
     const sources = changed.map((c) => ({ ...c, sf: project.addSourceFileAtPath(path.join(config.root, c.file)) }));
 
-    const parsed: { file: string; hash: string; units: Unit[] }[] = [];
+    const parsed: ParsedFile[] = options.paths ? [] : parseDependencies(config, workspace, known, fileErrors);
     const brokenHashes: { file: string; hash: string }[] = [];
     for (const { file, hash, sf } of sources) {
       try {
@@ -133,7 +167,7 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
     });
 
     store.transaction(() => {
-      for (const file of removed) {
+      for (const file of [...removed, ...removedDependencies]) {
         store.deleteFile(file);
         fileErrors.delete(file);
       }
@@ -142,7 +176,7 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
         for (const u of units) {
           const v = vectorByText.get(documentText(u));
           if (!v) throw new Error(`no embedding for ${u.id}`);
-          store.upsert(u, v);
+          store.upsert(u, v, file);
         }
         store.setFileHash(file, hash);
       }

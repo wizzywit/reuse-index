@@ -53,14 +53,14 @@ function priority(u: Unit): number {
   return u.exported ? 0 : 1;
 }
 
-const acceptsGenerated = (u: Unit): boolean => u.summarySource !== 'jsdoc';
+const acceptsGenerated = (u: Unit): boolean => u.origin === 'source' && u.summarySource !== 'jsdoc';
 
 export function pendingSummaries(config: Config, options: PendingOptions = {}): PendingReport {
   const store = openIndex(config);
   try {
     const pending = store
       .allUnits()
-      .filter((u) => u.summarySource === 'none' && !u.deprecated && u.file.startsWith(options.path ?? ''))
+      .filter((u) => u.summarySource === 'none' && acceptsGenerated(u) && !u.deprecated && u.file.startsWith(options.path ?? ''))
       .sort((a, b) => priority(a) - priority(b) || a.id.localeCompare(b.id));
     return {
       remaining: pending.length,
@@ -109,7 +109,7 @@ export async function applySummaries(
       let reason: string | null = null;
       if (!unit) reason = 'no such unit';
       else if (unit.bodyHash !== bodyHash) reason = 'the code changed; list pending units again';
-      else if (!acceptsGenerated(unit)) reason = 'the unit has a JSDoc summary';
+      else if (!acceptsGenerated(unit)) reason = 'the unit is described by its own docs';
       else reason = problemWith(text, unit);
       if (reason === null) accepted.set(bodyHash, text);
       else rejected.push({ id, reason });

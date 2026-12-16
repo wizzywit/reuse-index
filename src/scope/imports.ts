@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { ts } from 'ts-morph';
-import { z } from 'zod';
+import type { z } from 'zod';
 import type { Unit } from '../types.js';
+import { entrySchema, subpathsOf, targetsOf } from './exports-field.js';
 import type { PackageInfo, Workspace } from './workspace.js';
 
 export interface ImportTarget {
@@ -26,34 +27,6 @@ interface Origin {
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const ANY_EXTENSION = /(?:\.d)?\.[cm]?[jt]sx?$/;
 const BUILD_DIR = /^(?:dist|build|lib|out|es|esm|cjs)(?:\/(?:es|esm|cjs|types))?\//;
-
-type ExportsField = string | null | ExportsField[] | { [key: string]: ExportsField };
-const exportsSchema: z.ZodType<ExportsField> = z.lazy(() =>
-  z.union([z.string(), z.null(), z.array(exportsSchema), z.record(z.string(), exportsSchema)]),
-);
-const entrySchema = z.object({
-  exports: exportsSchema.optional(),
-  source: z.string().optional(),
-  types: z.string().optional(),
-  typings: z.string().optional(),
-  module: z.string().optional(),
-  main: z.string().optional(),
-});
-
-/** Every target path of a conditional export, in declaration order. */
-function targetsOf(field: ExportsField): string[] {
-  if (field === null) return [];
-  if (typeof field === 'string') return [field];
-  return (Array.isArray(field) ? field : Object.values(field)).flatMap(targetsOf);
-}
-
-function subpathsOf(field: ExportsField): [string, ExportsField][] {
-  if (field !== null && typeof field === 'object' && !Array.isArray(field)) {
-    const entries = Object.entries(field);
-    if (entries.some(([key]) => key.startsWith('.'))) return entries;
-  }
-  return [['.', field]];
-}
 
 /** The text `*` stands for when `value` matches `pattern`, or null. */
 function starMatch(pattern: string, value: string): string | null {

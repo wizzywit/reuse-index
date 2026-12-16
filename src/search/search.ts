@@ -4,7 +4,7 @@ import type { Config, Weights } from '../config.js';
 import { createEmbedder, type Embedder } from '../embed/embedder.js';
 import { fingerprintCompat } from '../extract/fingerprint.js';
 import { extractUnits } from '../extract/units.js';
-import { createImportResolver } from '../scope/imports.js';
+import { createImportResolver, type ImportTarget } from '../scope/imports.js';
 import { loadWorkspace, type Workspace } from '../scope/workspace.js';
 import { IndexMissingError, openIndex } from '../store/open-index.js';
 import type { Candidate, Query, ScoreParts, Unit, Verdict } from '../types.js';
@@ -51,11 +51,17 @@ function weightsWithoutFingerprint(w: Weights): Weights {
 }
 
 function verdictFor(unit: Unit, file: string | undefined, workspace: Workspace, reachable: boolean): Verdict | null {
+  if (unit.origin === 'dependency') return file === undefined || workspace.canImport(file, unit.pkg) ? 'reuse' : null;
   if (unit.fragment) return file === undefined || workspace.canImport(file, unit.pkg) ? 'extract' : 'promote';
   if (file === undefined) return unit.exported ? 'reuse' : 'export-and-reuse';
   if (!unit.exported) return workspace.packageOf(file).name === unit.pkg ? 'export-and-reuse' : null;
   if (!workspace.canImport(file, unit.pkg)) return 'promote';
   return reachable ? 'reuse' : 'export-and-reuse';
+}
+
+/** A dependency exports the unit from its entry point, under the name in its id. */
+function dependencyImport(unit: Unit): ImportTarget {
+  return { importPath: unit.pkg, importName: unit.id.slice(unit.pkg.length + 1), reachable: true };
 }
 
 /** Repo-relative posix path of the query's file, which may be absolute or start with `./`. */
@@ -116,7 +122,7 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
       const eligible = [...pool].flatMap((id) => {
         const unit = store.get(id);
         if (!unit || unit.deprecated) return [];
-        const target = imports.resolve(unit, file);
+        const target = unit.origin === 'dependency' ? dependencyImport(unit) : imports.resolve(unit, file);
         const verdict = verdictFor(unit, file, workspace, target.reachable);
         return verdict === null ? [] : [{ unit, target, verdict }];
       });

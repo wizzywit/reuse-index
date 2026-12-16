@@ -79,6 +79,7 @@ const unitSchema = z.object({
       usesThis: z.boolean(),
     })
     .nullable(),
+  origin: z.enum(['source', 'dependency']),
 }) satisfies z.ZodType<Unit>;
 
 /** Every token quoted, prefix-matched and OR-ed, so user text can never be read as FTS5 syntax. */
@@ -223,7 +224,7 @@ export function openStore(indexDir: string, dims: number, options: OpenOptions =
     getSummary: db.prepare<[string], { summary: string }>('select summary from summaries where hash = ?'),
     putSummary: db.prepare<[string, string]>('insert or replace into summaries(hash, summary) values (?, ?)'),
     countUnits: db.prepare<[], { n: number }>('select count(*) n from units'),
-    countFiles: db.prepare<[], { n: number }>('select count(*) n from files'),
+    countFiles: db.prepare<[], { n: number }>("select count(*) n from files where file not like 'dep:%'"),
     getMeta: db.prepare<[string], { value: string }>('select value from meta where key = ?'),
     setMeta: db.prepare<[string, string]>('insert or replace into meta(key, value) values (?, ?)'),
   };

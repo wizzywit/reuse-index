@@ -38,6 +38,8 @@ export interface Unit {
   bodyHash: string;
   /** Set when the unit is a part of a larger one. */
   fragment: FragmentInfo | null;
+  /** `dependency` units come from the type declarations of an allowlisted package. */
+  origin: 'source' | 'dependency';
 }
 
 export type Verdict = 'reuse' | 'export-and-reuse' | 'extract' | 'promote';
