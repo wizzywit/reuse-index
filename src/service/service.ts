@@ -123,7 +123,7 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
     symbol,
 
     status() {
-      if (!storeExists(config.indexDir)) return { indexed: false, hint: 'run reuse-index build' };
+      if (!storeExists(config.indexDir)) return { indexed: false, hint: 'run npx reuse-index build' };
       const store = openIndex(config);
       try {
         const last = store.getMeta(META_LAST_REPORT);

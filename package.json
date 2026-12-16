@@ -1,7 +1,23 @@
 {
   "name": "reuse-index",
   "version": "0.1.0",
-  "description": "Reuse-first semantic code index for coding agents (TS/JS/React)",
+  "private": true,
+  "description": "Finds code your project already has, before your coding agent writes it again (TypeScript, JavaScript, React)",
+  "keywords": [
+    "claude-code",
+    "coding-agents",
+    "mcp",
+    "mcp-server",
+    "code-search",
+    "semantic-search",
+    "code-reuse",
+    "duplicate-code",
+    "typescript",
+    "react"
+  ],
+  "author": "Wisdom Emmanuel Praise",
+  "homepage": "https://github.com/wizzywit/reuse-index#readme",
+  "bugs": "https://github.com/wizzywit/reuse-index/issues",
   "type": "module",
   "bin": {
     "reuse-index": "dist/bin.js"
@@ -11,7 +27,9 @@
     "skills",
     "hooks",
     ".claude-plugin",
-    "npm-shrinkwrap.json"
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "repository": {
     "type": "git",
@@ -25,9 +43,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
-    "prepack": "npm run build && cp package-lock.json npm-shrinkwrap.json",
-    "postpack": "rm -f npm-shrinkwrap.json",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "check": "npm run typecheck && npm run lint && npm test",
+    "package": "npm run check && rm -rf dist && npm run build && tsx scripts/package.ts"
   },
   "license": "MIT",
   "dependencies": {

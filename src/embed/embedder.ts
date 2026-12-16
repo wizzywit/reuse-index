@@ -20,8 +20,9 @@ export function documentText(u: Unit): string {
   return `${u.name}\n${u.summary}\n${u.signature}\n${u.code.slice(0, CODE_LIMIT)}`;
 }
 
-export async function createEmbedder(config: Config): Promise<Embedder> {
+/** `onProgress` gets a line of text now and then while the model is downloaded. */
+export async function createEmbedder(config: Config, onProgress?: (line: string) => void): Promise<Embedder> {
   if (config.model === HASH_MODEL) return new HashEmbedder(config.dims);
   const { TransformersEmbedder } = await import('./transformers-embedder.js');
-  return TransformersEmbedder.load(config.model, config.dims);
+  return TransformersEmbedder.load(config.model, config.dims, onProgress);
 }

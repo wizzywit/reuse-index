@@ -35,7 +35,12 @@ export interface BuildOptions {
   /** Repo-relative paths to rebuild instead of scanning the whole repo. */
   paths?: readonly string[];
   embedder?: Embedder;
+  /** Gets a line of text now and then while a long build runs. */
+  onProgress?: (line: string) => void;
 }
+
+const EMBED_AT_ONCE = 16;
+const PROGRESS_MS = 2000;
 
 export const META_FILE_ERRORS = 'fileErrors';
 export const META_LAST_REPORT = 'lastReport';
@@ -128,7 +133,7 @@ function parseDependencies(
 
 export async function buildIndex(config: Config, options: BuildOptions = {}): Promise<BuildReport> {
   const started = performance.now();
-  const embedder = options.embedder ?? (await createEmbedder(config));
+  const embedder = options.embedder ?? (await createEmbedder(config, options.onProgress));
   const store = openStore(config.indexDir, config.dims, { buildKey: buildKeyOf(config) });
   try {
     ignoreIndexDir(config.indexDir);
@@ -193,12 +198,21 @@ export async function buildIndex(config: Config, options: BuildOptions = {}): Pr
       const missing = parsed.flatMap((p) => p.units).filter((u) => !vectorByText.has(documentText(u)));
       if (missing.length === 0) break;
       unitsEmbedded += missing.length;
-      const vectors = await embedder.embedDocuments(missing.map(documentText));
-      missing.forEach((u, i) => {
-        const vector = vectors[i];
-        if (!vector) throw new Error(`no embedding for ${u.id}`);
-        vectorByText.set(documentText(u), vector);
-      });
+      let shownAt = performance.now();
+      for (let at = 0; at < missing.length; at += EMBED_AT_ONCE) {
+        const now = performance.now();
+        if (now - shownAt >= PROGRESS_MS) {
+          shownAt = now;
+          options.onProgress?.(`Indexing: ${at} of ${missing.length}`);
+        }
+        const some = missing.slice(at, at + EMBED_AT_ONCE);
+        const vectors = await embedder.embedDocuments(some.map(documentText));
+        some.forEach((u, i) => {
+          const vector = vectors[i];
+          if (!vector) throw new Error(`no embedding for ${u.id}`);
+          vectorByText.set(documentText(u), vector);
+        });
+      }
     }
 
     store.transaction(() => {

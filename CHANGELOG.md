@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.1.0
+
+First release.
+
+- Index of functions, components, hooks, classes, and types, with search by intent or by code
+- MCP server with `find_reusable`, `get_symbol`, `acknowledge`, `index_status`, and `reindex`
+- Setup with `reuse-index init` for Claude Code, VS Code, Cursor, and Codex, and a Claude Code plugin
+- Hooks that show existing code before a duplicate is written, and can block it
+- Extraction of parts of larger functions with TypeScript's own refactoring

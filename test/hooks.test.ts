@@ -194,7 +194,7 @@ describe('service status', () => {
   it('counts files that changed since the last build', async () => {
     const { root, config } = sampleRepo();
     const s = createService(config);
-    expect(s.status()).toEqual({ indexed: false, hint: 'run reuse-index build' });
+    expect(s.status()).toEqual({ indexed: false, hint: 'run npx reuse-index build' });
     await s.reindex();
     expect(s.status()).toMatchObject({ indexed: true, staleFiles: 0 });
     writeFileSync(path.join(root, 'packages/utils/src/strings.ts'), 'export const a = () => 1;\n');

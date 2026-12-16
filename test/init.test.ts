@@ -119,6 +119,40 @@ describe('initRepo', () => {
     expect(report.next.join('\n')).not.toContain('claude mcp add');
   });
 
+  const INSTALLED = { 'node_modules/reuse-index/package.json': '{}' };
+  const installed = (root: string) => ({ packageDir: path.join(root, 'node_modules/reuse-index') });
+
+  it('adds the server for Cursor and Codex when the repo uses them', () => {
+    const root = repo({ ...INSTALLED, '.cursor/mcp.json': '{"mcpServers":{"other":{"command":"x"}}}', '.codex/config.toml': 'model = "x"\n' });
+    initRepo(root, installed(root));
+    expect(json(root, '.cursor/mcp.json')).toEqual({
+      mcpServers: {
+        other: { command: 'x' },
+        'reuse-index': { command: 'node', args: ['${workspaceFolder}/node_modules/reuse-index/dist/bin.js', 'mcp', '--root', '${workspaceFolder}'] },
+      },
+    });
+    const toml = read(root, '.codex/config.toml');
+    expect(toml.startsWith('model = "x"\n')).toBe(true);
+    expect(toml).toContain('[mcp_servers.reuse-index]\ncommand = "node"\nargs = ["node_modules/reuse-index/dist/bin.js", "mcp", "--root", "."]');
+    expect(initRepo(root, installed(root)).changed).toEqual([]);
+  });
+
+  it('adds them on request, and otherwise leaves no files for agents the repo does not use', () => {
+    const plain = repo(INSTALLED);
+    initRepo(plain, installed(plain));
+    expect(existsSync(path.join(plain, '.cursor')) || existsSync(path.join(plain, '.codex'))).toBe(false);
+    const asked = repo(INSTALLED);
+    initRepo(asked, { ...installed(asked), agents: ['cursor', 'codex'] });
+    expect(existsSync(path.join(asked, '.cursor/mcp.json')) && existsSync(path.join(asked, '.codex/config.toml'))).toBe(true);
+  });
+
+  it('keeps a Codex server of that name the user added', () => {
+    const mine = '[mcp_servers.reuse-index]\ncommand = "mine"\n';
+    const root = repo({ ...INSTALLED, '.codex/config.toml': mine });
+    initRepo(root, installed(root));
+    expect(read(root, '.codex/config.toml')).toBe(mine);
+  });
+
   it('leaves a settings file it cannot read alone', () => {
     const root = repo({ [SETTINGS]: '{ // comment\n}' });
     expect(() => initRepo(root, { packageDir: PACKAGE })).toThrow(InitError);
@@ -141,10 +175,33 @@ describe('initRepo', () => {
   });
 
   it('runs from the command line', async () => {
+    const root = repo({ 'reuse-index.config.json': '{"model":"hash"}', 'src/a.ts': 'export function trim(a: string): string { return a.trim(); }\n' });
+    const lines: string[] = [];
+    expect(await runCli(['init', '--root', root], (t) => lines.push(t), () => undefined)).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain('AGENTS.md');
+    expect(text).toContain('1 functions, components, hooks and types');
+    expect(text).not.toContain('{');
+    expect(existsSync(path.join(root, '.reuse-index/index.db'))).toBe(true);
+  });
+
+  it('can leave building the index for later', async () => {
     const root = repo();
     const lines: string[] = [];
-    expect(await runCli(['init', '--root', root], (t) => lines.push(t))).toBe(0);
-    expect(lines.join('\n')).toContain('AGENTS.md');
+    expect(await runCli(['init', '--no-build', '--root', root], (t) => lines.push(t))).toBe(0);
+    expect(lines.join('\n')).toContain('reuse-index build');
+    expect(existsSync(path.join(root, '.reuse-index/index.db'))).toBe(false);
+  });
+
+  it('asks to be installed first when it runs from the temporary npx folder', () => {
+    const root = repo();
+    expect(() => initRepo(root, { packageDir: '/home/me/.npm/_npx/0a1b/node_modules/reuse-index' })).toThrow(/npm install --save-dev reuse-index/);
+    expect(existsSync(path.join(root, SETTINGS))).toBe(false);
+  });
+
+  it('says that Claude Code asks for approval of the shared server', () => {
+    const root = repo({ 'node_modules/reuse-index/package.json': '{}' });
+    expect(initRepo(root, { packageDir: path.join(root, 'node_modules/reuse-index') }).next.join('\n')).toMatch(/approve/);
   });
 });
 

@@ -12,32 +12,45 @@ import { request } from './daemon/client.js';
 import { socketPath } from './daemon/protocol.js';
 import { connectedService } from './daemon/remote.js';
 import { startDaemon } from './daemon/server.js';
-import { initRepo, InitError } from './init.js';
+import { initRepo, InitError, type InitReport, type OtherAgent } from './init.js';
 import { AcknowledgeError, createLedger, VERDICTS } from './ledger/ledger.js';
 import { ExtractError, extractFragment } from './refactor/extract.js';
 import { findRoot } from './root.js';
 import { createService } from './service/service.js';
 import type { Query } from './types.js';
+import { VERSION } from './version.js';
+import { openIndex } from './store/open-index.js';
 import { openStore, storeExists, StoreMismatchError, type Store } from './store/store.js';
 
 export type Writer = (text: string) => void;
 
-const USAGE = `usage: reuse-index <command> [--root <dir>]
+const USAGE = `usage: npx reuse-index <command> [--root <dir>]
 
-commands:
-  init     set a repo up for Claude Code and other agents: [--git-hooks]
-  build    index the repo (incremental)
-  status   show index stats and files that failed to parse
-  query    find reusable code: --intent <text> and/or --code-file <path>,
-           optional --file <path the new code goes in> and --k <1-10>
-  summaries pending   list units without a summary: [--limit <n>] [--path <prefix>]
-  summaries apply     store written summaries: --input <file>
-  acknowledge  record a reuse decision: <candidate id> --verdict <v> --reason <text>
-  ledger   list recorded reuse decisions
-  extract  move a fragment into its own function: <fragment id> --name <name> [--export]
-           [--apply]; prints the result and only writes the file with --apply
-  daemon   keep the index open for hooks and the MCP server; daemon stop ends it
-  mcp      run the MCP server on stdio`;
+Set up a project:
+  npx reuse-index init                  add it to this project and index the code
+      --cursor, --codex                 also set up that agent (found by itself when .cursor or .codex exists)
+      --git-hooks                       also refresh the index after git checkout and git merge
+      --no-build                        leave indexing for later
+
+Every day:
+  npx reuse-index query "<what it should do>"
+      --file <path>                     where the new code will go
+      --code-file <path>                file with the code you are about to write
+      --k <1-10>                        number of results
+  npx reuse-index build                 index what changed
+  npx reuse-index status                what is indexed, and files that failed to parse
+
+For agents, and less often:
+  summaries pending                     list code without a description: [--limit <n>] [--path <prefix>]
+  summaries apply --input <file>        store written descriptions
+  extract <fragment id> --name <name>   move part of a function into its own: [--export] [--apply]
+  acknowledge <id> --verdict <v> --reason <text>
+                                        record why existing code does not fit
+  ledger                                list those decisions
+  mcp                                   run the MCP server on stdio
+  daemon                                keep the index open for hooks and the server; daemon stop ends it
+
+Guide: https://github.com/wizzywit/reuse-index#readme`;
 
 const json = (value: unknown): string => JSON.stringify(value, null, 2);
 
@@ -49,9 +62,10 @@ function readJson(file: string): unknown {
   }
 }
 
-export async function runCli(argv: readonly string[], out: Writer): Promise<number> {
+/** `progress` gets a line now and then while something slow runs. */
+export async function runCli(argv: readonly string[], out: Writer, progress: Writer = () => undefined): Promise<number> {
   try {
-    return await run(argv, out);
+    return await run(argv, out, progress);
   } catch (err) {
     if (!(err instanceof ConfigError)) throw err;
     out(err.message);
@@ -59,7 +73,41 @@ export async function runCli(argv: readonly string[], out: Writer): Promise<numb
   }
 }
 
-async function run(argv: readonly string[], out: Writer): Promise<number> {
+async function init(root: string, options: { gitHooks: boolean; agents: OtherAgent[]; build: boolean }, out: Writer, progress: Writer): Promise<number> {
+  const packageDir = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
+  let report: InitReport;
+  try {
+    report = initRepo(root, { packageDir, gitHooks: options.gitHooks, agents: options.agents });
+  } catch (err) {
+    if (!(err instanceof InitError)) throw err;
+    out(err.message);
+    return 1;
+  }
+  out(report.changed.length === 0 ? 'Everything was set up already.' : ['Set up these files:', ...report.changed.map((f) => `  ${f}`)].join('\n'));
+
+  const next = [...report.next];
+  let failed = false;
+  if (options.build) {
+    try {
+      await buildIndex(loadConfig(root), { onProgress: progress });
+      const store = openIndex(loadConfig(root));
+      const { units, files } = store.stats();
+      store.close();
+      out(`\nIndexed ${units} functions, components, hooks and types in ${files} files.`);
+    } catch (err) {
+      failed = true;
+      out(`\nThe index could not be built: ${err instanceof Error ? err.message : String(err)}`);
+      next.unshift('Build the index: npx reuse-index build');
+    }
+  } else {
+    next.unshift('Build the index: npx reuse-index build');
+  }
+  next.push('Ask Claude Code to "write the missing index summaries". Search works much better with them.');
+  out(['\nNext:', ...next.map((step, i) => `  ${i + 1}. ${step}`)].join('\n'));
+  return failed ? 1 : 0;
+}
+
+async function run(argv: readonly string[], out: Writer, progress: Writer): Promise<number> {
   const { positionals, values } = parseArgs({
     args: [...argv],
     allowPositionals: true,
@@ -79,32 +127,39 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       export: { type: 'boolean' },
       apply: { type: 'boolean' },
       'git-hooks': { type: 'boolean' },
+      'no-build': { type: 'boolean' },
+      cursor: { type: 'boolean' },
+      codex: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+      version: { type: 'boolean', short: 'v' },
     },
   });
-  const [command, action] = positionals;
+  const [command, action, ...words] = positionals;
   const str = (v: string | boolean | undefined): string | undefined => (typeof v === 'string' ? v : undefined);
   const root = path.resolve(typeof values.root === 'string' ? values.root : process.cwd());
 
+  if (values.version === true) {
+    out(VERSION);
+    return 0;
+  }
+  if (values.help === true || command === undefined || command === 'help') {
+    out(USAGE);
+    return 0;
+  }
+
   switch (command) {
     case 'init': {
-      try {
-        const packageDir = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
-        out(json(initRepo(root, { packageDir, gitHooks: values['git-hooks'] === true })));
-        return 0;
-      } catch (err) {
-        if (!(err instanceof InitError)) throw err;
-        out(err.message);
-        return 1;
-      }
+      const agents = (['cursor', 'codex'] as const).filter((agent) => values[agent] === true);
+      return init(root, { gitHooks: values['git-hooks'] === true, agents, build: values['no-build'] !== true }, out, progress);
     }
     case 'build': {
-      out(json(await buildIndex(loadConfig(root))));
+      out(json(await buildIndex(loadConfig(root), { onProgress: progress })));
       return 0;
     }
     case 'status': {
       const config = loadConfig(root);
       if (!storeExists(config.indexDir)) {
-        out(json({ indexed: false, hint: 'run reuse-index build' }));
+        out(json({ indexed: false, hint: 'run npx reuse-index build' }));
         return 1;
       }
       let store: Store;
@@ -129,7 +184,7 @@ async function run(argv: readonly string[], out: Writer): Promise<number> {
       const codeFile = str(values['code-file']);
       const kText = str(values.k);
       const query: Query = {};
-      const intent = str(values.intent);
+      const intent = str(values.intent) ?? (action === undefined ? undefined : [action, ...words].join(' '));
       const file = str(values.file);
       if (intent !== undefined) query.intent = intent;
       if (codeFile !== undefined) query.code = readFileSync(path.resolve(codeFile), 'utf8');
