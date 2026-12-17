@@ -27,15 +27,16 @@ describe('createOverlap, for code without a name of its own', () => {
     const { copy = 0, huge = 0, other = 0 } = Object.fromEntries(overlap.contained(added));
     expect(copy).toBeGreaterThan(0.5);
     expect(huge).toBeLessThan(0.4);
-    expect(other).toBe(0);
+    expect(other).toBeLessThan(0.1);
   });
 
-  it('is 1 for the same names', () => {
-    expect(overlap.contained('const list = (user) => user.items;').get('other')).toBeCloseTo(1);
-  });
-
-  it('needs more than one shared name', () => {
-    expect(overlap.contained('imageTag;').size).toBe(0);
+  it('trusts a match more the more names it rests on', () => {
+    const names = (n: number): string => Array.from({ length: n }, (_, i) => `name${i}`).join(' + ');
+    const units = createOverlap([{ id: 'small', code: names(2) }, { id: 'large', code: `${names(40)} + large` }, { id: 'x', code: 'x' }]);
+    const same = (code: string, id: string): number => units.contained(code).get(id) ?? 0;
+    expect(same(names(2), 'small')).toBeCloseTo(2 / 3);
+    expect(same(`${names(40)} + large`, 'large')).toBeCloseTo(41 / 42);
+    expect(same('x', 'x')).toBeCloseTo(1 / 2);
   });
 });
 

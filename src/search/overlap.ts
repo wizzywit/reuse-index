@@ -24,13 +24,10 @@ export interface Overlap {
   scores(code: string): Map<string, number>;
   /**
    * The same for code that is only a part of something, from 0 to 1: the mean of `scores` and of how much of the names in
-   * `code` the unit has. Units that share a single name are absent.
+   * `code` the unit has. Lower when few names are shared, because a few lines have some in common by chance.
    */
   contained(code: string): Map<string, number>;
 }
-
-/** Sharing one name, even a rare one, says little about a few lines of code. */
-const MIN_SHARED = 2;
 
 /** `isPart` marks a part of another unit in the list. Its code is there twice, which must not make its names look common. */
 export function createOverlap(units: readonly { id: string; code: string; isPart?: boolean }[]): Overlap {
@@ -78,9 +75,7 @@ export function createOverlap(units: readonly { id: string; code: string; isPart
     },
     contained(code) {
       const result = new Map<string, number>();
-      compare(code, (id, likeness, share, names) => {
-        if (names >= MIN_SHARED) result.set(id, (likeness + share) / 2);
-      });
+      compare(code, (id, likeness, share, names) => result.set(id, (((likeness + share) / 2) * names) / (names + 1)));
       return result;
     },
   };

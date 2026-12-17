@@ -89,8 +89,7 @@ everything around it belongs to the same one. How well each signal tells right f
 | Shared names | 0.82 |
 
 **Now:** only names count. The score is the mean of two shares: how alike the names of both pieces are, and how much of the
-names in the added code the existing code has. It needs at least two names in common. Tried and worse: each share alone,
-and two ways to weigh them.
+names in the added code the existing code has. Tried and worse: each share alone, and two other ways to combine them.
 
 | At 0.6 | Hints | Right |
 | --- | --- | --- |
@@ -107,3 +106,39 @@ Rules, fixed before the first number:
   picked at random.
 - **Judged:** every match at 0.6 or more, at most two per addition, with the same question.
 - **Reported:** hints, and those where the first match is right. The limit and the score do not change after the first number.
+
+### Results of this test
+
+| At 0.6 | Hints | First match right |
+| --- | --- | --- |
+| Excalidraw | 41 of 500 additions | 27 (66%) |
+| Documenso | 123 of 500 additions | 81 (66%) |
+
+That is well below the 91% on the data the score was built with.
+
+### A correction for little evidence
+
+The 209 judged hints of all four repositories show what goes wrong. With fewer than 6 shared names, 5 of 17 hints were
+right; with 20 or more, 48 of 56. A guess that did not hold: that code which uses the same component looks alike because
+of the names of its props. Their share in the match says nothing (0.47).
+
+The score is now multiplied by n / (n + 1), where n is the number of shared names:
+
+| At 0.6 | Before the correction | With it |
+| --- | --- | --- |
+| jellyfin-web | 16 of 18 | 12 of 13 |
+| Umami | 25 of 27 | 24 of 25 |
+| Excalidraw | 27 of 41 | 22 of 28 |
+| Documenso | 81 of 123 | 68 of 92 |
+| All | 149 of 209 (71%) | 126 of 158 (80%) |
+
+Replaying the sessions of Claude with hooks on Umami, all 5 wrong hints for added code are gone.
+
+### Second test on two more repositories
+
+The correction was chosen with the data of all four, so it needs new ones. Rules, fixed before the first number:
+
+- **Repositories:** [Outline](https://github.com/outline/outline) at `9ec8bab` and
+  [Mastodon](https://github.com/mastodon/mastodon) at `679fa6c`.
+- Everything else as in the first test. Reported for the score with and without the correction.
+- Whatever comes out, this is the score that ships.
