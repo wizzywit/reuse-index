@@ -7,8 +7,8 @@ name or shape, and write duplicates. `reuse-index` indexes every function, compo
 type by what it does, and answers one question before new code is written: **does something here already
 do this?**
 
-> **Status:** early release. In [tests on two real apps](#effect-on-agents), Claude reused existing code in 19 of 21
-> tasks with reuse-index and its hooks, and in 9 of 21 without it. On a small, tidy app it made no difference.
+> **Status:** early release. In [tests on three real apps](#effect-on-agents), Claude reused existing code in 28 of 30
+> tasks with reuse-index and its hooks, and in 13 of 30 without it. On a small, tidy app it made no difference.
 
 ## Contents
 
@@ -383,7 +383,8 @@ checked by hand.
 
 | Reused existing code | Claude alone | With server and skills | With hooks and gate as well |
 | --- | --- | --- | --- |
-| [Umami](eval/agent/results/umami.md), 9 tasks, current version | 4 | 8 | **9** |
+| [Mastodon](eval/agent/results/mastodon.md), 9 tasks, version 0.1.5 | 4 | not tested | **9** |
+| [Umami](eval/agent/results/umami.md), 9 tasks, version 0.1.4 | 4 | 8 | **9** |
 | [jellyfin-web](eval/agent/results/jellyfin-web.md), 12 hard tasks, version 0.1.2 | 5 | **11** | **10** |
 | [Small, tidy app](eval/agent/results/pilot.jsonl), 6 tasks, pilot | 5 | 5 | 5 |
 
@@ -402,7 +403,9 @@ Keep in mind:
 - Hints explain only a small part of the gain. On Umami, the checks on edits gave 10 hints in 24 sessions, and 4 of
   them were right. They changed the result of one task, in both rounds. All 5 hints for code added inside a function
   were wrong; the [score for those](eval/edit-checks.md#code-added-inside-a-function) has changed since, and they no
-  longer appear. The gate did not block anything.
+  longer appear. The gate did not block anything. On Mastodon there were no hints at all, because Claude had searched
+  before it wrote.
+- On Mastodon, a task took 22.4 s instead of 20.3 s on average, and the cost rose by 10%.
 
 To run it on an indexed repository:
 
