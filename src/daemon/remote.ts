@@ -10,7 +10,7 @@ import { socketPath, type Message } from './protocol.js';
 type Async<F> = F extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never;
 
 /** A service in another process: the same calls, all of them asynchronous. */
-export type RemoteService = { [K in Exclude<keyof Service, 'dispose' | 'reindexFile'>]: Async<Service[K]> };
+export type RemoteService = { [K in Exclude<keyof Service, 'dispose' | 'reindexFiles'>]: Async<Service[K]> };
 
 /** Loading the model takes a second or two, downloading it once takes longer. */
 const FIND_TIMEOUT_MS = 60_000;

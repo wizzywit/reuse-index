@@ -21,7 +21,7 @@ export interface CheckDeps {
 export const SILENT: CheckResult = { decision: 'silent', text: '' };
 
 const MAX_LOOKUPS = 5;
-/** No new lookup after this long: the hook waits a second, and then even what was found is lost. */
+/** No new lookup after this long: the edit waits for the answer, and when the hook gives up, even what was found is lost. */
 const MAX_MS = 600;
 const MAX_SHOWN = 3;
 const MAX_SIGNATURE = 300;

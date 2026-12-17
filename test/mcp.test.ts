@@ -45,6 +45,14 @@ describe('mcp server', () => {
     expect(tools.map((t) => t.name).sort()).toEqual(['acknowledge', 'find_reusable', 'get_symbol', 'index_status', 'reindex']);
   });
 
+  it('tells every agent when to ask, because only Claude Code has the hooks', async () => {
+    const instructions = (await connect(true)).getInstructions() ?? '';
+    expect(instructions).toContain('find_reusable');
+    expect(instructions).toContain('Before you write');
+    // Claude Code cuts them after this length; older versions are stricter.
+    expect(instructions.length).toBeLessThan(2048);
+  });
+
   it('asks Claude Code to load find_reusable up front, which saves a request, and only that one', async () => {
     const client = await connect(true);
     const { tools } = await client.listTools();

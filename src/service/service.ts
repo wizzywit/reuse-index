@@ -25,8 +25,8 @@ export interface Service {
   symbol(id: string): UnitDetail | undefined;
   status(): IndexStatus;
   reindex(paths?: readonly string[]): Promise<BuildReport>;
-  /** Reindexes one file, given by any path; does nothing for a file the index does not cover. */
-  reindexFile(file: string): Promise<void>;
+  /** Reindexes files, given by any path; leaves out those the index does not cover. */
+  reindexFiles(files: readonly string[]): Promise<void>;
   /** Checks a Write or Edit before it happens; takes the PreToolUse hook's input. */
   check(hookInput: unknown): Promise<CheckResult>;
   /** Records a decision about a candidate, which lets a blocked edit through. Throws AcknowledgeError. */
@@ -140,9 +140,9 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
 
     reindex,
 
-    async reindexFile(file) {
-      const rel = repoRelative(config.root, file);
-      if (rel !== undefined && isIndexed(config, rel)) await reindex([rel]);
+    async reindexFiles(files) {
+      const covered = files.flatMap((f) => repoRelative(config.root, f) ?? []).filter((f) => isIndexed(config, f));
+      if (covered.length > 0) await reindex(covered);
     },
 
     async check(hookInput) {

@@ -274,7 +274,7 @@ export function humanizeDuration(ms: number, opts?: { short: boolean }): string 
       isAcknowledged: () => false,
       onBlock: () => undefined,
     });
-    // The hook gives up after a second, and then nothing would be shown.
+    // When the hook gives up waiting, nothing is shown.
     expect(asked.length).toBeLessThan(5);
     expect(r.text).toContain('old.ts#aOld');
   });
