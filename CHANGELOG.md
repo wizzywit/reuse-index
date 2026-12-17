@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6
+
+- **Checks on edits no longer wait for index updates.** Edited files are indexed once the agent has paused for 10 s,
+  not after 1.5 s, when its next edit often arrives. In recorded sessions played again at their pace, no check timed out,
+  and the mean time went from 372 to 110 ms.
+- **A search finds code written a moment ago.** It indexes edited files first, for at most 3 s.
+
 ## 0.1.5
 
 - **Better hints for code added inside an existing function.** A check now compares only the names such code uses. On 500

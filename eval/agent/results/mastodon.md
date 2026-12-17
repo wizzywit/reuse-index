@@ -65,7 +65,7 @@ hints is true for both versions as well.
   names, which 0.1.5 trusts too little. 0.1.4 found it by its meaning.
 - **The other hint of 0.1.4 was useless:** it named `decodeIDNA` for code that already called it.
 - **One check timed out.** The index is updated after a pause of 1.5 s, and the edits in that session came 1.4 to 1.8 s
-  apart. The update can then start just when the next edit arrives.
+  apart. The update can then start just when the next edit arrives. Version 0.1.6 waits for 10 s instead.
 
 ## Limits
 
