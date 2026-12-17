@@ -22,3 +22,13 @@ export function prepareWorkspace(template: string, dest: string, condition: Cond
   const config = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as object) : {};
   writeFileSync(file, `${JSON.stringify({ ...config, hooks: { mode: 'gate' } }, null, 2)}\n`);
 }
+
+/** Why checks on edits failed in a session. The hook only writes this to its log, without telling the agent. */
+export function readHookErrors(workspace: string): string[] {
+  const file = path.join(workspace, INDEX_DIR, 'hook.log');
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => line.slice(line.indexOf(' ') + 1));
+}

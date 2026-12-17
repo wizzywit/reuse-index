@@ -9,7 +9,7 @@ import { gradeRun } from './grade.js';
 import { summarise, type RunRecord } from './report.js';
 import { parseTranscript, sessionArgs } from './session.js';
 import { parseTasks } from './tasks.js';
-import { CONDITIONS, prepareWorkspace } from './workspace.js';
+import { CONDITIONS, prepareWorkspace, readHookErrors } from './workspace.js';
 
 const USAGE = `usage: npx tsx eval/agent/run.ts --repo <indexed repo> --tasks <tasks.json> --out <folder>
   [--runs 1] [--model sonnet] [--max-usd 2] [--node-modules <folder>] [--only <task id>] [--report]
@@ -114,11 +114,13 @@ async function runAll(repo: string, tasksFile: string): Promise<void> {
         // Nothing was done, so there is nothing to grade, and the next session would fail the same way.
         if (session.error !== undefined && session.costUsd === 0) throw new Error(`${key}: ${session.error}`);
         const grade = await gradeRun({ before: repo, after: workspace, task, nodeModules });
-        const record: RunRecord = { task: task.id, kind: task.kind, condition, run, session, grade };
+        const hookErrors = readHookErrors(workspace);
+        const record: RunRecord = { task: task.id, kind: task.kind, condition, run, session, grade, hookErrors };
         appendFileSync(resultsFile, `${JSON.stringify(record)}\n`);
         process.stderr.write(
           `${key}: ${session.error ?? 'finished'}, reused ${grade.reused.length}, blocked ${session.blocked}, ` +
-            `${Math.round(session.durationMs / 1000)} s, $${session.costUsd.toFixed(2)}\n`,
+            `${Math.round(session.durationMs / 1000)} s, $${session.costUsd.toFixed(2)}` +
+            `${hookErrors.length > 0 ? `, failed checks: ${hookErrors.join('; ')}` : ''}\n`,
         );
       }
     }

@@ -10,6 +10,8 @@ export interface RunRecord {
   run: number;
   session: SessionResult;
   grade: Grade;
+  /** Why checks on edits did not happen; older records do not have it. */
+  hookErrors?: string[];
 }
 
 export interface ConditionSummary {
@@ -25,6 +27,8 @@ export interface ConditionSummary {
   /** Runs that left new type errors. */
   withTypeErrors: number;
   askedIndex: number;
+  /** Failed checks. Without this number a broken check looks like one that found nothing. */
+  hookErrors: number;
   medianSeconds: number;
   costUsd: number;
 }
@@ -51,6 +55,7 @@ function summariseOne(all: readonly RunRecord[]): ConditionSummary {
     controlsBlocked: controls.filter((r) => r.session.blocked > 0).length,
     withTypeErrors: done.filter((r) => (r.grade.typeErrorsAdded ?? 0) > 0).length,
     askedIndex: done.filter((r) => (r.session.tools['mcp__reuse-index__find_reusable'] ?? 0) > 0).length,
+    hookErrors: done.reduce((sum, r) => sum + (r.hookErrors?.length ?? 0), 0),
     medianSeconds: median(done.map((r) => r.session.durationMs / 1000)),
     costUsd: all.reduce((sum, r) => sum + r.session.costUsd, 0),
   };

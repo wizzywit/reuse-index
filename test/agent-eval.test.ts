@@ -5,7 +5,7 @@ import { gradeRun } from '../eval/agent/grade.js';
 import { summarise, type RunRecord } from '../eval/agent/report.js';
 import { parseTranscript, sessionArgs } from '../eval/agent/session.js';
 import { parseTasks, type AgentTask } from '../eval/agent/tasks.js';
-import { prepareWorkspace } from '../eval/agent/workspace.js';
+import { prepareWorkspace, readHookErrors } from '../eval/agent/workspace.js';
 import { sampleRepo } from './helpers/repo.js';
 
 const HUMANIZE = 'packages/utils/src/time.ts#humanizeMs';
@@ -109,6 +109,14 @@ describe('a workspace', () => {
     expect(prepare('baseline')).toEqual({ index: false, config: undefined });
   });
 
+  it('tells why checks failed, because the hook itself stays quiet about it', () => {
+    const { root } = sampleRepo();
+    expect(readHookErrors(root)).toEqual([]);
+    mkdirSync(path.join(root, '.reuse-index'));
+    writeFileSync(path.join(root, '.reuse-index/hook.log'), '2026-12-17T09:00:00.000Z pre-tool-use: Debug Failure. False expression\n');
+    expect(readHookErrors(root)).toEqual(['pre-tool-use: Debug Failure. False expression']);
+  });
+
   it('turns the gate on for the full setup only, and keeps the other settings', () => {
     expect(prepare('skill')).toEqual({ index: true, config: { model: 'hash', dims: 64, floorScore: 0.3 } });
     expect(prepare('full').config).toEqual({ model: 'hash', dims: 64, floorScore: 0.3, hooks: { mode: 'gate' } });
@@ -196,10 +204,10 @@ describe('the summary', () => {
       record({ task: 'b' }),
       record({ task: 'c', session: { ...session, error: 'Not logged in' } }),
       record({ task: 'k', kind: 'control', condition: 'full', session: { ...session, blocked: 2 } }),
-      record({ task: 'l', kind: 'control', condition: 'full' }),
+      record({ task: 'l', kind: 'control', condition: 'full', hookErrors: ['pre-tool-use: timeout', 'pre-tool-use: Debug Failure'] }),
     ]);
     expect(s.baseline).toMatchObject({ sessions: 2, failed: 1, reuseTasks: 2, reused: 1, clonesPerTask: 1 });
-    expect(s.full).toMatchObject({ sessions: 2, controls: 2, controlsBlocked: 1, reuseTasks: 0 });
+    expect(s.full).toMatchObject({ sessions: 2, controls: 2, controlsBlocked: 1, reuseTasks: 0, hookErrors: 2 });
     expect(s.skill).toMatchObject({ sessions: 0 });
   });
 });
