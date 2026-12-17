@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.4
 
 - **Checks on edits no longer fail on some React code.** They did so without notice for components that load code with
   `import()`.
