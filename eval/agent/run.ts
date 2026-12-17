@@ -12,10 +12,10 @@ import { parseTasks } from './tasks.js';
 import { CONDITIONS, prepareWorkspace, readHookErrors } from './workspace.js';
 
 const USAGE = `usage: npx tsx eval/agent/run.ts --repo <indexed repo> --tasks <tasks.json> --out <folder>
-  [--runs 1] [--model sonnet] [--max-usd 2] [--node-modules <folder>] [--only <task id>] [--condition <name>]... [--report]
+  [--runs 1] [--model sonnet] [--max-usd 2] [--node-modules <folder>] [--only <task id>] [--condition <name>]... [--package <folder>] [--report]
 
 Runs one Claude Code session per task, condition and run, and writes results.jsonl, transcripts and workspaces to
---out. Run it again to continue. --report only prints the summary of what is there.
+--out. Run it again to continue. --package tests an installed version instead of this checkout. --report only prints the summary of what is there.
 `;
 
 const { values } = parseArgs({
@@ -29,6 +29,7 @@ const { values } = parseArgs({
     'node-modules': { type: 'string' },
     only: { type: 'string' },
     condition: { type: 'string', multiple: true },
+    package: { type: 'string' },
     report: { type: 'boolean', default: false },
   },
 });
@@ -79,7 +80,7 @@ const runClaude = (args: readonly string[], cwd: string): Promise<string> =>
   });
 
 async function runAll(repo: string, tasksFile: string): Promise<void> {
-  const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const packageDir = path.resolve(values.package ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'));
   if (!existsSync(path.join(packageDir, 'dist/hook.js'))) throw new Error('run npm run build first');
   if (!existsSync(path.join(repo, '.reuse-index/index.db'))) throw new Error(`${repo} has no index`);
   const nodeModules = values['node-modules'] === undefined ? undefined : path.resolve(values['node-modules']);

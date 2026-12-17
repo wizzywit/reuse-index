@@ -1,0 +1,83 @@
+[
+  {
+    "id": "list-editor-unsaved-changes",
+    "kind": "reuse",
+    "prompt": "On the page where people create or edit a custom feed (the form with the feed name, the \"Include replies\" select and the \"Hide members in Home\" toggle), edits are lost without warning when the browser tab is closed or reloaded. While the form differs from what was last saved (or, for a new feed, from the empty defaults), closing or reloading the tab must trigger the browser's own \"Leave site?\" prompt. When nothing has changed, when the values are put back to the original, and after a successful save, the tab must close without a prompt. Navigation inside the app does not need a warning.",
+    "expected": ["app/javascript/mastodon/hooks/useConfirmBeforePageClose.ts#useConfirmBeforePageClose"]
+  },
+  {
+    "id": "report-comment-length",
+    "kind": "reuse",
+    "prompt": "The server rejects report comments longer than 1000 characters, but the last step of the report dialog (\"Is there anything else you think we should know?\") gives no hint of that. Show the current length and the limit below the text box, for example \"120/1000 characters\", updated while typing. An emoji must count as one character. When the text is over the limit the readout turns to the error colour, and the report cannot be submitted, neither with the button nor with Ctrl/Cmd+Enter.",
+    "expected": ["app/javascript/mastodon/components/character_counter/index.tsx#CharacterCounter"]
+  },
+  {
+    "id": "video-pause-in-background-tab",
+    "kind": "reuse",
+    "prompt": "When somebody switches to another browser tab or minimises the window while a video in a post is playing, the video keeps running unseen. The video player should pause as soon as the page is no longer showing, and continue playing when the user returns, but only if it was this automatism that paused it: a video the user paused stays paused. Audio posts and animated GIFs keep their current behaviour.",
+    "expected": ["app/javascript/mastodon/hooks/useIsDocumentVisible.ts#useIsDocumentVisible"]
+  },
+  {
+    "id": "post-page-language",
+    "kind": "reuse",
+    "prompt": "On the page of a single post, the line below the post shows the date, the app it was posted from and who can see it. Add the language the post was written in to the end of that line, as a readable name such as \"German\" or \"Japanese\" in the language of the interface, not as a code like \"de\". If the post has no language, or the language is not one the server knows, show nothing extra. When the post is currently shown translated, still show the original language.",
+    "expected": [
+      "app/javascript/mastodon/features/compose/components/hooks.ts#languageName",
+      "app/javascript/mastodon/features/compose/components/language.tsx#getLanguageNameFromCode"
+    ]
+  },
+  {
+    "id": "media-tab-audio-names",
+    "kind": "reuse",
+    "prompt": "In the Media tab of a profile, audio clips without a description all look the same: just the avatar with a headphones symbol. For audio clips that have no description, show a small label on the tile, in the same style as the duration label on videos, with the name of the audio file, for example \"interview-part-2.mp3\". Only the last part of the file's address should appear, without the folders and without anything after a \"?\" or \"#\". The label must not appear while the tile is hidden as sensitive, and clips with a description stay as they are.",
+    "expected": [
+      "app/javascript/mastodon/utils/strings.ts#fileName",
+      "app/javascript/mastodon/features/video/index.tsx#fileNameFromURL"
+    ]
+  },
+  {
+    "id": "follow-request-known-people",
+    "kind": "reuse",
+    "prompt": "People with a locked account find it hard to decide whether to accept a stranger. On the Follow requests page, show in each request, below the bio, which of the people I follow already follow the requester: up to three small avatars, next to a sentence that names the first two with links to their profiles and gives the number of the others. If there are none, or while the information is still loading, nothing should be shown and no empty gap should be left.",
+    "expected": [
+      "app/javascript/mastodon/components/familiar_followers/index.tsx#FamiliarFollowers",
+      "app/javascript/mastodon/components/familiar_followers/use_fetch_familiar_followers.ts#useFetchFamiliarFollowers"
+    ]
+  },
+  {
+    "id": "blocked-domains-readable-names",
+    "kind": "reuse",
+    "prompt": "In the list of blocked domains, servers with non-English letters in their address are shown in their technical form, for example \"xn--mnchen-3ya.example\", so people do not recognise what they blocked. Show the address as people know it, \"münchen.example\", in that list. This must also work when only one part of the address (a subdomain or the ending) is in the technical form. Ordinary addresses look as before, and the Unblock button must keep working for all entries.",
+    "expected": ["app/javascript/mastodon/utils/links.ts#decodeIDNA"]
+  },
+  {
+    "id": "suggestion-fields-japanese-input",
+    "kind": "reuse",
+    "prompt": "Users who write Japanese, Chinese or Korean report a problem in the search fields that offer a list of suggestions while typing, for example when adding a featured hashtag to the profile or adding accounts to a collection. They press Enter or the arrow keys to choose and confirm the characters proposed by their input method, but the field reacts as well: it picks the highlighted suggestion or moves the highlight. As long as the user is still putting a word together with the input method, these keys must have no effect on the suggestion list; afterwards they work as today. It has to work in Safari too, where the Enter that confirms the word arrives just after the input method has finished.",
+    "expected": ["app/javascript/mastodon/utils/events.ts#isKeyComposing"]
+  },
+  {
+    "id": "directory-card-bio-click",
+    "kind": "reuse",
+    "prompt": "In the profiles directory, a click on the header image or the name of a card opens the profile, but a click on the bio text does nothing. A click on the bio should open the profile as well. People must still be able to select and copy text from the bio: if the pointer moved more than a few pixels between pressing and releasing the mouse button, the profile must not open. Links, mentions and hashtags inside the bio keep working on their own and must not open the card's profile.",
+    "expected": ["app/javascript/mastodon/hooks/useSelectableClick.ts#useSelectableClick"]
+  },
+  {
+    "id": "video-playback-speed",
+    "kind": "control",
+    "prompt": "Add a speed button to the controls of the video player, to the left of the full screen button. It shows the current speed (\"1x\" at first), and each click goes to the next step: 1x, 1.25x, 1.5x, 2x, 0.5x and then back to 1x. The new speed applies immediately, also while the video is playing, and stays in effect when the video is paused and started again. The choice is not remembered for other videos. Screen readers should hear \"Playback speed\" and the current value.",
+    "expected": []
+  },
+  {
+    "id": "filtered-notifications-range-select",
+    "kind": "control",
+    "prompt": "On the Filtered notifications page, after pressing \"Edit\", requests can only be ticked one at a time. Let people select a range: after ticking or unticking one request, holding Shift while clicking another one gives every request between the two (including both ends) the same state as the request clicked first. This works upwards and downwards, and for clicks on the row as well as on the checkbox. The number of selected requests and the \"select all\" checkbox must stay correct, and a click without Shift works as before.",
+    "expected": []
+  },
+  {
+    "id": "poll-paste-multiple-options",
+    "kind": "control",
+    "prompt": "When writing a post with a poll, people often have their answers ready as a list in another app. If text with several lines is pasted into one of the poll's answer fields, put each line into its own answer: the first line goes into the field that was pasted into, the next lines into the fields below, overwriting them and adding new answers where needed. Trim the lines and skip empty ones, cut lines that are longer than an answer may be, and ignore lines beyond the maximum number of answers. Pasting a single line works as before.",
+    "expected": []
+  }
+]
