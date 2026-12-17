@@ -151,7 +151,7 @@ reuse-index found existing code that may already do this:
    score 0.72  verdict: reuse  id: src/text.ts#splitIdentifiers
 ```
 
-If the check fails or takes longer than a second, the edit goes through. Reasons are logged in
+If the check fails or takes longer than two seconds, the edit goes through. Reasons are logged in
 `.reuse-index/hook.log`.
 
 ### Block likely duplicates
