@@ -32,9 +32,11 @@ Plans: `docs/superpowers/plans/`.
 
 1. Checks on edits. How they are scored and tested: `eval/edit-checks.md`. Agent evals: runner `eval/agent/run.ts`,
    results in `eval/agent/results/`. On Umami (2026-12-17, 9 tasks) Claude reused code in 4 alone, 8 with server and
-   skills, 9 with hooks and gate; time +3%. Open: hints for code added inside a function were right in 0 of 5 cases,
-   for new functions in 4 of 5. Tune on tasks and repositories that are in none of the sets (jellyfin-web, Umami,
-   bulletproof-react). Until then `hooks.mode` stays `advise` and the limits stay at 0.6 and 0.85.
+   skills, 9 with hooks and gate; time +3%. Hints are right in about two of three cases on unseen
+   code (whole functions 70%, code added inside a function 65%); raising that is open. Data from six repositories is
+   used up for tuning (jellyfin-web, Umami, Excalidraw, Documenso, Outline, Mastodon), so test on others. `hooks.mode`
+   stays `advise` and the limits stay at 0.6 and 0.85.
+   Code without a name is compared by its names only: meaning says which feature it belongs to, not what it copies.
    Equal names are no reason to block: in jellyfin-web many functions called `showEditor` do different jobs.
    The hook keeps errors to itself, so look at `hookErrors` in an eval before judging the hints.
    Recall on a real React app is 0.89 with summaries (target 0.80), 0.78 above the floor.

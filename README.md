@@ -400,8 +400,9 @@ Keep in mind:
 - The Umami numbers are from a second round. The first one showed two problems, and after the fixes the tasks were
   repeated. In the first round, the server and skills alone reached 5 of 9, and the hooks and gate 9 of 9.
 - Hints explain only a small part of the gain. On Umami, the checks on edits gave 10 hints in 24 sessions, and 4 of
-  them were right. They changed the result of one task, in both rounds. Hints for code added inside a function were
-  never right. The gate did not block anything.
+  them were right. They changed the result of one task, in both rounds. All 5 hints for code added inside a function
+  were wrong; the [score for those](eval/edit-checks.md#code-added-inside-a-function) has changed since, and they no
+  longer appear. The gate did not block anything.
 
 To run it on an indexed repository:
 
@@ -454,7 +455,8 @@ private and cannot be published.
 - [x] Agent hooks, reuse gate, and extraction
 - [x] Eval with agents on a real repository
 - [x] Checks on edits compare what the code does, tested on a second repository
-- [ ] Better hints for code added inside a function
+- [x] Better hints for code added inside a function
+- [ ] Higher share of right hints: about two of three on code the checks have not seen
 - [x] One-command setup, npm package, and Claude Code plugin
 
 ## License

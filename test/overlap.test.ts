@@ -15,6 +15,31 @@ describe('codeWords', () => {
   });
 });
 
+describe('createOverlap, for code without a name of its own', () => {
+  const overlap = createOverlap([
+    { id: 'copy', code: 'function flag(user) { const size = window.devicePixelRatio * WIDTH; return images.getUrl(user, { size, tag: user.imageTag }); }' },
+    { id: 'huge', code: `function page() { window.devicePixelRatio; images.getUrl(); WIDTH; ${Array.from({ length: 60 }, (_, i) => `step${i}();`).join(' ')} }` },
+    { id: 'other', code: 'function list(user) { return user.items; }' },
+  ]);
+  const added = 'const size = window.devicePixelRatio * WIDTH; setUrl(images.getUrl(user, { size, tag: user.imageTag }));';
+
+  it('prefers a unit with the same names over a large one that has them among many others', () => {
+    const { copy = 0, huge = 0, other = 0 } = Object.fromEntries(overlap.contained(added));
+    expect(copy).toBeGreaterThan(0.5);
+    expect(huge).toBeLessThan(0.4);
+    expect(other).toBeLessThan(0.1);
+  });
+
+  it('trusts a match more the more names it rests on', () => {
+    const names = (n: number): string => Array.from({ length: n }, (_, i) => `name${i}`).join(' + ');
+    const units = createOverlap([{ id: 'small', code: names(2) }, { id: 'large', code: `${names(40)} + large` }, { id: 'x', code: 'x' }]);
+    const same = (code: string, id: string): number => units.contained(code).get(id) ?? 0;
+    expect(same(names(2), 'small')).toBeCloseTo(2 / 3);
+    expect(same(`${names(40)} + large`, 'large')).toBeCloseTo(41 / 42);
+    expect(same('x', 'x')).toBeCloseTo(1 / 2);
+  });
+});
+
 describe('createOverlap', () => {
   const overlap = createOverlap([
     { id: 'box', code: 'const box = (text) => sanitize(markdown(text));' },

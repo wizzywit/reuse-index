@@ -22,6 +22,11 @@ export function codeWords(code: string): Set<string> {
 export interface Overlap {
   /** How much of the names in `code` and in a unit are the same, from 0 to 1; a rare name counts more. Units without a shared one are absent. */
   scores(code: string): Map<string, number>;
+  /**
+   * The same for code that is only a part of something, from 0 to 1: the mean of `scores` and of how much of the names in
+   * `code` the unit has. Lower when few names are shared, because a few lines have some in common by chance.
+   */
+  contained(code: string): Map<string, number>;
 }
 
 /** `isPart` marks a part of another unit in the list. Its code is there twice, which must not make its names look common. */
@@ -44,18 +49,33 @@ export function createOverlap(units: readonly { id: string; code: string; isPart
   const total = (words: ReadonlySet<string>): number => [...words].reduce((sum, w) => sum + weight(w), 0);
   const totals = wordsOf.map(total);
 
+  /** Calls `add` for every unit that shares a name with the code. */
+  const compare = (code: string, add: (id: string, likeness: number, share: number, names: number) => void): void => {
+    const words = codeWords(code);
+    const shared = new Map<number, { weight: number; names: number }>();
+    for (const w of words) {
+      for (const i of byWord.get(w) ?? []) {
+        const s = shared.get(i) ?? { weight: 0, names: 0 };
+        shared.set(i, { weight: s.weight + weight(w), names: s.names + 1 });
+      }
+    }
+    const own = total(words);
+    for (const [i, s] of shared) {
+      const unit = units[i];
+      const size = Math.sqrt(own * (totals[i] ?? 0));
+      if (unit && size > 0) add(unit.id, s.weight / size, s.weight / own, s.names);
+    }
+  };
+
   return {
     scores(code) {
-      const words = codeWords(code);
-      const shared = new Map<number, number>();
-      for (const w of words) for (const i of byWord.get(w) ?? []) shared.set(i, (shared.get(i) ?? 0) + weight(w));
-      const own = total(words);
       const result = new Map<string, number>();
-      for (const [i, sum] of shared) {
-        const unit = units[i];
-        const size = Math.sqrt(own * (totals[i] ?? 0));
-        if (unit && size > 0) result.set(unit.id, sum / size);
-      }
+      compare(code, (id, likeness) => result.set(id, likeness));
+      return result;
+    },
+    contained(code) {
+      const result = new Map<string, number>();
+      compare(code, (id, likeness, share, names) => result.set(id, (((likeness + share) / 2) * names) / (names + 1)));
       return result;
     },
   };

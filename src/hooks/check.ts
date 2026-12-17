@@ -28,11 +28,12 @@ const MAX_SIGNATURE = 300;
 const MAX_BODY = 300;
 const GATED = new Set(['function', 'component', 'hook']);
 
-/** The start of the body says enough: more of it costs time and did not find more. */
-function lookupText(d: NewDeclaration): string {
+/** The start of the body says enough: more of it costs time and did not find more. Null for code without a name. */
+function lookupText(d: NewDeclaration): string | null {
+  if (d.kind === 'block') return null;
   const body = d.code.startsWith(d.signature) ? d.code.slice(d.signature.length) : d.code.slice(Math.max(0, d.code.indexOf('{')));
-  const start = (d.kind === 'block' ? d.code : body).replace(/\s+/g, ' ').trim().slice(0, MAX_BODY);
-  return [d.kind === 'block' ? '' : splitIdentifiers(d.name), d.summary, d.signature.slice(0, MAX_SIGNATURE), start].filter((t) => t !== '').join('\n');
+  const start = body.replace(/\s+/g, ' ').trim().slice(0, MAX_BODY);
+  return [splitIdentifiers(d.name), d.summary, d.signature.slice(0, MAX_SIGNATURE), start].filter((t) => t !== '').join('\n');
 }
 
 /** Candidates the declaration could be a copy of: not itself, and not what the same edit removes. */

@@ -68,5 +68,100 @@ Rules, fixed before the first number:
 - Only the best two units of each score were judged. A third one counts as wrong.
 
 The agent sessions are in [`agent/results/umami.md`](agent/results/umami.md). There, hints for a new function were right
-in 4 of 5 cases, and hints for code added inside a function in 0 of 5. The weights and limits have not been changed
-since. Better hints for code added inside a function are the next thing to work on, with other tasks.
+in 4 of 5 cases, and hints for code added inside a function in 0 of 5. The weights for whole functions have not been
+changed since.
+
+## Code added inside a function
+
+The test above used whole functions. In the agent sessions, the hints for code added inside an existing function were the
+weak part, so this kind was looked at on its own.
+
+**Data:** 300 additions of 5 or more new lines that people made inside existing functions, 150 from the Git history of
+each of jellyfin-web and Umami. Claude Sonnet judged the best matches without seeing a score: 599 pairs in all.
+
+**What was wrong:** such code has no name, signature, or description. Its meaning then says what feature it belongs to, and
+everything around it belongs to the same one. How well each signal tells right from wrong matches, where 0.5 is chance:
+
+| Signal | Value |
+| --- | --- |
+| Meaning | 0.57 |
+| Keywords | 0.42 |
+| Shared names | 0.82 |
+
+**Now:** only names count. The score is the mean of two shares: how alike the names of both pieces are, and how much of the
+names in the added code the existing code has. Tried and worse: each share alone, and two other ways to combine them.
+
+| At 0.6 | Hints | Right |
+| --- | --- | --- |
+| Before | 60 | 44 (73%) |
+| Now | 45 | 41 (91%) |
+
+### Test on two more repositories
+
+Rules, fixed before the first number:
+
+- **Repositories:** [Excalidraw](https://github.com/excalidraw/excalidraw) and
+  [Documenso](https://github.com/documenso/documenso) at their latest commit on 2026-12-17 (`0d01218` and `3dc2e13`).
+- **Data:** additions from their Git history of the last 12 months, made in the same way, at most 500 per repository,
+  picked at random.
+- **Judged:** every match at 0.6 or more, at most two per addition, with the same question.
+- **Reported:** hints, and those where the first match is right. The limit and the score do not change after the first number.
+
+### Results of this test
+
+| At 0.6 | Hints | First match right |
+| --- | --- | --- |
+| Excalidraw | 41 of 500 additions | 27 (66%) |
+| Documenso | 123 of 500 additions | 81 (66%) |
+
+That is well below the 91% on the data the score was built with.
+
+### A correction for little evidence
+
+The 209 judged hints of all four repositories show what goes wrong. With fewer than 6 shared names, 5 of 17 hints were
+right; with 20 or more, 48 of 56. A guess that did not hold: that code which uses the same component looks alike because
+of the names of its props. Their share in the match says nothing (0.47).
+
+The score is now multiplied by n / (n + 1), where n is the number of shared names:
+
+| At 0.6 | Before the correction | With it |
+| --- | --- | --- |
+| jellyfin-web | 16 of 18 | 12 of 13 |
+| Umami | 25 of 27 | 24 of 25 |
+| Excalidraw | 27 of 41 | 22 of 28 |
+| Documenso | 81 of 123 | 68 of 92 |
+| All | 149 of 209 (71%) | 126 of 158 (80%) |
+
+Replaying the sessions of Claude with hooks on Umami, all 5 wrong hints for added code are gone.
+
+### Second test on two more repositories
+
+The correction was chosen with the data of all four, so it needs new ones. Rules, fixed before the first number:
+
+- **Repositories:** [Outline](https://github.com/outline/outline) at `9ec8bab` and
+  [Mastodon](https://github.com/mastodon/mastodon) at `679fa6c`.
+- Everything else as in the first test. Reported for the score with and without the correction.
+- Whatever comes out, this is the score that ships.
+
+### Results of the second test
+
+| At 0.6 | Without the correction | With it, as shipped |
+| --- | --- | --- |
+| Outline, 500 additions | 24 of 37 (65%) | 18 of 27 (67%) |
+| Mastodon, 500 additions | 20 of 40 (50%) | 16 of 25 (64%) |
+| Both | 44 of 77 (57%) | 34 of 52 (65%) |
+
+And against version 0.1.4, which also used meaning and keywords, on the same 500 additions from Excalidraw with a real
+index:
+
+| | Hints | Right | Wrong |
+| --- | --- | --- | --- |
+| Version 0.1.4 | 59 | 27 (46%) | 32 |
+| Now | 28 | 18 (64%) | 10 |
+
+- **About two of three hints are right** on code the score has not seen. Hints for whole functions were at 70% on Umami.
+- **The price is recall:** 18 right hints instead of 27. For a hint that interrupts an agent, fewer wrong ones count more.
+- Many matches judged wrong are close relatives, such as `ToggleField` and `CheckboxField`, or the same function written
+  for two kinds of sidebar links. Here the judge was strict.
+- These are additions by people. How often agents get such hints, and what they do with them, has only been replayed for
+  the sessions on jellyfin-web and Umami, not run again.
