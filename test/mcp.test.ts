@@ -45,6 +45,14 @@ describe('mcp server', () => {
     expect(tools.map((t) => t.name).sort()).toEqual(['acknowledge', 'find_reusable', 'get_symbol', 'index_status', 'reindex']);
   });
 
+  it('asks Claude Code to load find_reusable up front, which saves a request, and only that one', async () => {
+    const client = await connect(true);
+    const { tools } = await client.listTools();
+    expect(tools.filter((t) => t._meta?.['anthropic/alwaysLoad'] === true).map((t) => t.name)).toEqual(['find_reusable']);
+    // Claude Code cuts the description of such a tool after this length; older versions are stricter.
+    expect(tools.find((t) => t.name === 'find_reusable')?.description?.length).toBeLessThan(2048);
+  });
+
   it('find_reusable validates input', async () => {
     const client = await connect(true);
     const r = await call(client, 'find_reusable', {});

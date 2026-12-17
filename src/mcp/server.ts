@@ -48,6 +48,8 @@ export function createServer(service: RemoteService | Service): McpServer {
         k: z.number().int().min(1).max(10).optional().describe('How many candidates to return (default 3)'),
       },
       annotations: { readOnlyHint: true },
+      // Claude Code otherwise loads a tool only when asked, which costs one more request in every session.
+      _meta: { 'anthropic/alwaysLoad': true },
     },
     ({ intent, code, file, k }) =>
       answer(async () => {
