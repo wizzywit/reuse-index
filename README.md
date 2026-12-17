@@ -7,8 +7,8 @@ name or shape, and write duplicates. `reuse-index` indexes every function, compo
 type by what it does, and answers one question before new code is written: **does something here already
 do this?**
 
-> **Status:** early release. Search, hints, and blocking work with Claude Code. Whether agents reuse more code with it
-> is still being measured: in a [first small test](#effect-on-agents), Claude already reused most code without it.
+> **Status:** early release. In a [test on a large, untidy app](#effect-on-agents), Claude reused existing code in 10
+> to 11 of 12 tasks with reuse-index and in 5 of 12 without it. On a small, tidy app it made no difference.
 
 ## Contents
 
@@ -375,32 +375,28 @@ through.
 
 ### Effect on agents
 
-A first pilot could not show a benefit, because Claude already did well without the tool. Claude Sonnet got 8 tasks
-in the React app above, once in each of three setups: alone, with the MCP server and the skills, and with the hooks
-and the gate as well. In 6 tasks the app already has code for part of the work; the other 2 are controls that need
-new code.
+Claude Sonnet got 16 tasks in [jellyfin-web](https://github.com/jellyfin/jellyfin-web) (826 files, old JavaScript next
+to React and TypeScript), once in each of three setups. For 12 tasks the app already has fitting code; the other 4 are
+controls that need new code. Tasks and rules were fixed before the first session, and every result was checked by hand.
 
-| | Alone | Server and skills | With hooks and gate |
+| | Claude alone | With server and skills | With hooks and gate as well |
 | --- | --- | --- | --- |
-| Tasks that reused the existing code | 5 of 6 | 5 of 6 | 5 of 6 |
-| Sessions that asked the index | – | 3 of 8 | 8 of 8 |
-| Edits blocked | – | – | 0 |
-| Sessions that added type errors or copied code | 0 | 0 | 0 |
-| Median time per task | 14.5 s | 19.8 s | 15.7 s |
-| Cost of all 8 tasks | $0.56 | $0.66 | $0.65 |
+| Reused existing code | 5 of 12 | **11 of 12** | **10 of 12** |
+| Controls blocked by mistake | – | – | 0 of 4 |
+| Median time per task | 22 s | 27 s | 26 s |
+| Cost of all 16 tasks | $1.75 | $1.89 | $1.87 |
 
-Every result was checked against the code by hand. What this does and does not show:
+There was no task that Claude solved by reuse alone and not with the tool. Keep in mind:
 
-- The app is small and tidy, so Claude finds most existing code by itself. Reusing twice as often, the goal of this
-  project, is not possible when the starting point is 5 of 6. A larger or less tidy repository is needed to see a
-  difference.
-- In the one task where nothing was reused, the index did not return the expected hook either.
-- With one run per task, the differences in time and cost can be chance.
-- Agents had no shell, so extraction was not tested.
+- The tasks were chosen to be hard: the existing code has a name or place one would not guess. Expect a smaller gap in
+  everyday work.
+- In an earlier pilot with 8 tasks on a small, tidy app there was no difference: 5 of 6 in every setup.
+- The gain comes from searching before writing. The checks on edits gave 3 hints, none of them useful, and the gate
+  never blocked.
+- It is one session per task, with one model, so the exact numbers would vary.
 
-The runner and the tasks are in [`eval/agent`](eval/agent) and
-[`eval/tasks.bulletproof-react.json`](eval/tasks.bulletproof-react.json), the results in
-[`eval/agent/results/pilot.jsonl`](eval/agent/results/pilot.jsonl). To run it on an indexed repository:
+Details: [results on jellyfin-web](eval/agent/results/jellyfin-web.md) and
+[records of the pilot](eval/agent/results/pilot.jsonl). To run it on an indexed repository:
 
 ```sh
 npx tsx eval/agent/run.ts --repo <indexed repo> --tasks <tasks.json> --out <folder>
@@ -449,7 +445,8 @@ private and cannot be published.
 - [x] Index, hybrid search, CLI, and MCP server
 - [x] Generated summaries, fragments of large units, and allowlisted dependencies
 - [x] Agent hooks, reuse gate, and extraction
-- [ ] Eval with agents on a real repository, and tuned thresholds
+- [x] Eval with agents on a real repository
+- [ ] Tuned thresholds for hints and blocking
 - [x] One-command setup, npm package, and Claude Code plugin
 
 ## License

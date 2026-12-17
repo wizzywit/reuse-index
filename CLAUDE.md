@@ -1,7 +1,7 @@
 # reuse-index — agent notes
 
 Local, reuse-first code index for coding agents (TS/JS/React). Milestones 1 to 6 of the spec
-are implemented; the full agent eval is open. Spec: https://claude.ai/artifact/VBY2zQzXugJDZtZ3NX5Jm3.
+are implemented; tuning the hook thresholds is open. Spec: https://claude.ai/artifact/VBY2zQzXugJDZtZ3NX5Jm3.
 Plans: `docs/superpowers/plans/`.
 
 ## Conventions
@@ -30,11 +30,12 @@ Plans: `docs/superpowers/plans/`.
 
 ## Next steps (open)
 
-1. Agent eval (spec, "Eval plan"): the runner is `eval/agent/run.ts`. The pilot (24 sessions, 2026-12-16, results in
-   `eval/agent/results/pilot.jsonl`) showed no difference: 5 of 6 tasks reused in every condition. Do not run the
-   full eval (about 360 sessions, needs the owner's go-ahead) on bulletproof-react: the baseline leaves no room for
-   the 2x target. It needs a larger or messier repo first. Until it has run, `hooks.mode` stays `advise` and the
-   thresholds stay as they are: report, do not tune.
+1. Agent eval (spec, "Eval plan"): the runner is `eval/agent/run.ts`. On jellyfin-web (48 sessions, 2026-12-17,
+   `eval/agent/results/jellyfin-web.md`) reuse went from 5 of 12 alone to 11 (server and skills) and 10 (with hooks
+   and gate), so the 2x target is met there, with one run per task. On bulletproof-react there was no difference (5 of
+   6 each). Open: the checks on edits gave 3 useless hints and the gate never fired, so the thresholds and what the
+   check searches for need work; time is up about 20% (target under 10%). Tune on tasks that are not in these sets.
+   Until then `hooks.mode` stays `advise` and the thresholds stay as they are.
    Recall on a real React app is 0.89 with summaries (target 0.80), 0.78 above the floor; only 1 of 36 hits
    reaches the 0.85 gate.
    In a trial, a second `slugify` with the same name, signature and purpose scored 0.83, so the default gate let it
