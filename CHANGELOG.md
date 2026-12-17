@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Better hints for code added inside an existing function.** A check now compares only the names such code uses. On 500
+  additions from the history of Excalidraw, 64% of the hints were right instead of 46%, with 10 wrong ones instead of 32.
+  It also gives fewer right ones, 18 instead of 27.
+- **Faster.** A check of such code takes about 1 ms instead of 130 ms.
+
 ## 0.1.4
 
 - **Checks on edits no longer fail on some React code.** They did so without notice for components that load code with

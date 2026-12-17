@@ -52,6 +52,10 @@ In `attribution-step-placeholder`, the hint changed the result in both rounds: C
 the hint, read the file, and used the existing code. The two other right hints named `escapeRegExp`, a short private
 function in a server file, and Claude kept its own.
 
+The score for code added inside a function was changed after these sessions, see
+[`edit-checks.md`](../../edit-checks.md#code-added-inside-a-function). In a replay of their edits, the 5 wrong hints no
+longer appear.
+
 ## Limits
 
 - One session per task, setup, and round, with one model. A difference of one task can be chance. Some sessions reused

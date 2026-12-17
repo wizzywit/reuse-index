@@ -68,8 +68,8 @@ Rules, fixed before the first number:
 - Only the best two units of each score were judged. A third one counts as wrong.
 
 The agent sessions are in [`agent/results/umami.md`](agent/results/umami.md). There, hints for a new function were right
-in 4 of 5 cases, and hints for code added inside a function in 0 of 5. The weights and limits have not been changed
-since. Better hints for code added inside a function are the next thing to work on, with other tasks.
+in 4 of 5 cases, and hints for code added inside a function in 0 of 5. The weights for whole functions have not been
+changed since.
 
 ## Code added inside a function
 
@@ -142,3 +142,26 @@ The correction was chosen with the data of all four, so it needs new ones. Rules
   [Mastodon](https://github.com/mastodon/mastodon) at `679fa6c`.
 - Everything else as in the first test. Reported for the score with and without the correction.
 - Whatever comes out, this is the score that ships.
+
+### Results of the second test
+
+| At 0.6 | Without the correction | With it, as shipped |
+| --- | --- | --- |
+| Outline, 500 additions | 24 of 37 (65%) | 18 of 27 (67%) |
+| Mastodon, 500 additions | 20 of 40 (50%) | 16 of 25 (64%) |
+| Both | 44 of 77 (57%) | 34 of 52 (65%) |
+
+And against version 0.1.4, which also used meaning and keywords, on the same 500 additions from Excalidraw with a real
+index:
+
+| | Hints | Right | Wrong |
+| --- | --- | --- | --- |
+| Version 0.1.4 | 59 | 27 (46%) | 32 |
+| Now | 28 | 18 (64%) | 10 |
+
+- **About two of three hints are right** on code the score has not seen. Hints for whole functions were at 70% on Umami.
+- **The price is recall:** 18 right hints instead of 27. For a hint that interrupts an agent, fewer wrong ones count more.
+- Many matches judged wrong are close relatives, such as `ToggleField` and `CheckboxField`, or the same function written
+  for two kinds of sidebar links. Here the judge was strict.
+- These are additions by people. How often agents get such hints, and what they do with them, has only been replayed for
+  the sessions on jellyfin-web and Umami, not run again.
