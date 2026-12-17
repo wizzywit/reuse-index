@@ -8,7 +8,7 @@ import { VERSION } from './version.js';
 // Runs on every edit, so it starts fast and only forwards: no dependencies, no decisions. Whatever goes wrong
 // here, the edit goes through.
 
-const CHECK_TIMEOUT_MS = 1000;
+const CHECK_TIMEOUT_MS = 2000;
 const INDEX_DIR = '.reuse-index';
 
 interface HookInput {

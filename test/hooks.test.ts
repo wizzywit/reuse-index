@@ -2,9 +2,12 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Config } from '../src/config.js';
+import { checkEdit } from '../src/hooks/check.js';
 import { editOf, newDeclarations } from '../src/hooks/declarations.js';
 import { createService, type Service } from '../src/service/service.js';
+import type { Candidate } from '../src/types.js';
 import { sampleRepo } from './helpers/repo.js';
+import { makeUnit } from './helpers/units.js';
 
 const names = (before: string, after: string, file = 'src/a.tsx'): string[] =>
   newDeclarations({ file, before, after }).map((d) => `${d.kind} ${d.name}${d.exported ? ' exported' : ''}`);
@@ -52,6 +55,54 @@ const LIMIT = 3;`,
     expect(rest).toEqual([]);
     expect(d).toMatchObject({ kind: 'block', name: 'f', exported: false });
     expect(d?.code).toContain('seen.add');
+  });
+
+  it('reports logic added inside a callback, and elements added to a component', () => {
+    const before = `export function Osd({ item }: Props) {
+  const ref = useRef(null);
+  return (
+    <div>
+      <Title item={item} />
+    </div>
+  );
+}`;
+    const logic = `  const onFavorite = useCallback(() => {
+    setPending(true);
+    api.updateFavoriteStatus(userId, item.Id, !isFavorite)
+      .then((data) => setFavorite(data.IsFavorite))
+      .catch((err) => console.error(err))
+      .finally(() => setPending(false));
+  }, [item.Id]);
+`;
+    const elements = `      <IconButton
+        icon="favorite"
+        onClick={onFavorite}
+        disabled={isPending}
+        title={translate('Favorite')}
+      />
+`;
+    const after = before.replace('  return (', `${logic}  return (`).replace('    </div>', `${elements}    </div>`);
+    const found = newDeclarations({ file: 'a.tsx', before, after });
+    expect(found.map((d) => `${d.kind} ${d.name}`)).toEqual(['block Osd', 'block Osd']);
+    expect(found[0]?.code).toContain('updateFavoriteStatus');
+    expect(found[1]?.code).toContain('<IconButton');
+    expect(found[0]?.code).not.toContain('useRef');
+  });
+
+  it('splits a long addition at blank lines, when each part is large enough', () => {
+    const part = (n: string): string => [1, 2, 3, 4, 5].map((i) => `  step${n}${i}();`).join('\n');
+    const before = 'export function f() {\n  start();\n}';
+    const codes = (added: string): string[] =>
+      newDeclarations({ file: 'a.ts', before, after: before.replace('  start();', `  start();\n${added}`) }).map((d) => d.code);
+    expect(codes(`${part('A')}\n\n${part('B')}`)).toEqual([expect.stringMatching(/stepA5/), expect.stringMatching(/stepB5/)]);
+    expect(codes(`${part('A')}\n\n  last();`)).toEqual([expect.stringContaining('last()')]);
+  });
+
+  it('reads a component that loads code on demand', () => {
+    // Without its imports the code is no module, and TypeScript then fails on JSX next to import().
+    const before = "const Menu = () => {\n  const lib = useMemo(async () => (await import('./lib')).default, []);\n  return <div>{lib}</div>;\n};";
+    expect(names('', before)).toEqual(['component Menu']);
+    expect(names(before, before.replace('  return', '  const a = one();\n  const b = two(a);\n  const c = three(b);\n  const d = four(c);\n  five(d);\n  return'))).toEqual(['block Menu']);
   });
 
   it('does not report a block for a small change to existing logic', () => {
@@ -104,6 +155,15 @@ describe('editOf', () => {
     expect(editOf(root, { tool_name: 'Edit', tool_input: { file_path: file, old_string: 'not there', new_string: 'x' } })).toBeNull();
   });
 });
+
+const candidate: Candidate = {
+  ...makeUnit({ id: 'src/old.ts#aOld', name: 'aOld', file: 'src/old.ts' }),
+  importPath: './old',
+  importName: 'aOld',
+  score: 0.7,
+  verdict: 'reuse',
+  parts: { semantic: 0.7, fingerprint: 0, keyword: 0 },
+};
 
 describe('checkEdit', () => {
   const TWIN = `/** Humanize a duration in milliseconds as text. */
@@ -174,6 +234,49 @@ export function humanizeDuration(ms: number, opts?: { short: boolean }): string 
       // Importing it is not enough.
       expect(await check(`import { humanizeMs } from ${path};\n${TWIN}`)).toContain('time.ts#humanizeMs');
     });
+  });
+
+  it('recognizes existing code by the names it uses, under another name and signature', async () => {
+    // The test embedder knows nothing of meaning, so the names alone have to reach the floor.
+    await withService({ floorScore: 0.15 }, async (s, root) => {
+      const body = 'DOMPurify.sanitize(markdownIt({ html: true }).render(text))';
+      writeFileSync(path.join(root, 'packages/ui/src/RichText.tsx'), `export const RichText = ({ text }: { text: string }) => <div dangerouslySetInnerHTML={{ __html: ${body} }} />;\n`);
+      await s.reindex();
+      const code = `export function loginNotice(source: string | null): string {\n  return ${body.replace('text', "source ?? ''")};\n}\n`;
+      const r = await s.check(write(root, 'packages/ui/src/notice.ts', code));
+      expect(r.text.split('\n')[1]).toContain('RichText from "./RichText"');
+    });
+  });
+
+  it('compares types with types only', async () => {
+    await withService({ floorScore: 0.01 }, async (s, root) => {
+      writeFileSync(path.join(root, 'packages/ui/src/money.ts'), 'export interface Money { cents: number; currency: string }\nexport function showMoney(m: Money): string { return m.currency + m.cents; }\n');
+      await s.reindex();
+      const type = await s.check(write(root, 'packages/ui/src/price.ts', 'export interface Price { cents: number; currency: string }'));
+      expect(type.text).toContain('#Money');
+      expect(type.text).not.toContain('#showMoney');
+      const fn = await s.check(write(root, 'packages/ui/src/price.ts', 'export function price(m: { cents: number; currency: string }): string { return m.currency + m.cents; }'));
+      expect(fn.text).toContain('#showMoney');
+      expect(fn.text).not.toMatch(/#Money\b/);
+    });
+  });
+
+  it('answers with what it found so far when time runs out', async () => {
+    const { config } = sampleRepo();
+    const after = ['a', 'b', 'c', 'd', 'e'].map((n) => `export function ${n}One() { return ${n}; }`).join('\n');
+    const asked: string[] = [];
+    const r = await checkEdit({ file: 'src/new.ts', before: '', after }, config, {
+      find: async ({ text }) => {
+        asked.push(text);
+        await new Promise((done) => setTimeout(done, 300));
+        return asked.length === 1 ? [candidate] : [];
+      },
+      isAcknowledged: () => false,
+      onBlock: () => undefined,
+    });
+    // When the hook gives up waiting, nothing is shown.
+    expect(asked.length).toBeLessThan(5);
+    expect(r.text).toContain('old.ts#aOld');
   });
 
   it('shows the same advice once per session', async () => {

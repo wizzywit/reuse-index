@@ -38,6 +38,14 @@ describe('buildIndex', () => {
     expect(unit(root, 64, 'packages/utils/src/time.test.ts#check')).toBeUndefined();
   });
 
+  it('indexes a component without imports that loads code on demand', async () => {
+    const { root, config } = sampleRepo();
+    writeFileSync(path.join(root, 'packages/ui/src/menu.tsx'), "const Menu = () => {\n  const lib = useMemo(async () => (await import('./lib')).default, []);\n  return <div>{lib}</div>;\n};\n");
+    const report = await buildIndex(config);
+    expect(report.errors.map((e) => e.file)).not.toContain('packages/ui/src/menu.tsx');
+    expect(unit(root, 64, 'packages/ui/src/menu.tsx#Menu')?.kind).toBe('component');
+  });
+
   it('build survives a broken file', async () => {
     const { root, config } = sampleRepo();
     const report = await buildIndex(config);

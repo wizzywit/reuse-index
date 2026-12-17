@@ -28,8 +28,14 @@ async function answer(work: () => Promise<CallToolResult>): Promise<CallToolResu
   }
 }
 
+const INSTRUCTIONS = `This repository has an index of its functions, components, hooks, classes, and types that finds code by what it does.
+
+Before you write a new one, also a small helper next to the code that needs it, call find_reusable with one sentence on what it should do and the file it goes in. Ask once for each unit. Searching by name finds only the names you can guess; the code may exist under another one.
+
+When a result fits, import it. get_symbol shows its source.`;
+
 export function createServer(service: RemoteService | Service): McpServer {
-  const server = new McpServer({ name: 'reuse-index', version: VERSION });
+  const server = new McpServer({ name: 'reuse-index', version: VERSION }, { instructions: INSTRUCTIONS });
 
   server.registerTool(
     'find_reusable',
@@ -48,6 +54,8 @@ export function createServer(service: RemoteService | Service): McpServer {
         k: z.number().int().min(1).max(10).optional().describe('How many candidates to return (default 3)'),
       },
       annotations: { readOnlyHint: true },
+      // Claude Code otherwise loads a tool only when asked, which costs one more request in every session.
+      _meta: { 'anthropic/alwaysLoad': true },
     },
     ({ intent, code, file, k }) =>
       answer(async () => {

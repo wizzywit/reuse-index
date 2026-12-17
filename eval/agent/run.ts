@@ -9,10 +9,10 @@ import { gradeRun } from './grade.js';
 import { summarise, type RunRecord } from './report.js';
 import { parseTranscript, sessionArgs } from './session.js';
 import { parseTasks } from './tasks.js';
-import { CONDITIONS, prepareWorkspace } from './workspace.js';
+import { CONDITIONS, prepareWorkspace, readHookErrors } from './workspace.js';
 
 const USAGE = `usage: npx tsx eval/agent/run.ts --repo <indexed repo> --tasks <tasks.json> --out <folder>
-  [--runs 1] [--model sonnet] [--max-usd 2] [--node-modules <folder>] [--only <task id>] [--report]
+  [--runs 1] [--model sonnet] [--max-usd 2] [--node-modules <folder>] [--only <task id>] [--condition <name>]... [--report]
 
 Runs one Claude Code session per task, condition and run, and writes results.jsonl, transcripts and workspaces to
 --out. Run it again to continue. --report only prints the summary of what is there.
@@ -28,6 +28,7 @@ const { values } = parseArgs({
     'max-usd': { type: 'string', default: '2' },
     'node-modules': { type: 'string' },
     only: { type: 'string' },
+    condition: { type: 'string', multiple: true },
     report: { type: 'boolean', default: false },
   },
 });
@@ -93,7 +94,7 @@ async function runAll(repo: string, tasksFile: string): Promise<void> {
       const order = CONDITIONS.map((_, j) => CONDITIONS[(i + run + j) % CONDITIONS.length] ?? 'baseline');
       for (const condition of order) {
         const key = keyOf({ task: task.id, condition, run });
-        if (done.has(key)) continue;
+        if (done.has(key) || (values.condition && !values.condition.includes(condition))) continue;
         const workspace = freshWorkspace(key);
         prepareWorkspace(repo, workspace, condition);
         const transcript = await runClaude(
@@ -114,11 +115,13 @@ async function runAll(repo: string, tasksFile: string): Promise<void> {
         // Nothing was done, so there is nothing to grade, and the next session would fail the same way.
         if (session.error !== undefined && session.costUsd === 0) throw new Error(`${key}: ${session.error}`);
         const grade = await gradeRun({ before: repo, after: workspace, task, nodeModules });
-        const record: RunRecord = { task: task.id, kind: task.kind, condition, run, session, grade };
+        const hookErrors = readHookErrors(workspace);
+        const record: RunRecord = { task: task.id, kind: task.kind, condition, run, session, grade, hookErrors };
         appendFileSync(resultsFile, `${JSON.stringify(record)}\n`);
         process.stderr.write(
           `${key}: ${session.error ?? 'finished'}, reused ${grade.reused.length}, blocked ${session.blocked}, ` +
-            `${Math.round(session.durationMs / 1000)} s, $${session.costUsd.toFixed(2)}\n`,
+            `${Math.round(session.durationMs / 1000)} s, $${session.costUsd.toFixed(2)}` +
+            `${hookErrors.length > 0 ? `, failed checks: ${hookErrors.join('; ')}` : ''}\n`,
         );
       }
     }

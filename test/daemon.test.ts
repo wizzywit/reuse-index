@@ -138,6 +138,27 @@ describe('daemon', () => {
     await expect.poll(async () => (await service.find(query)).map((c) => c.name)).not.toContain('humanizeMs');
   });
 
+  it('waits for a pause between edits, then indexes the edited files in one go', async () => {
+    const { root } = sampleRepo();
+    await start(root, { settleMs: 400 });
+    const service = remoteService(root);
+    await service.reindex();
+    const before = await service.status();
+    const edited = ['flag', 'badge'].map((name) => {
+      const file = path.join(root, `packages/ui/src/${name}.ts`);
+      writeFileSync(file, `export function ${name}Emoji(iso: string): string { return iso; }\n`);
+      return file;
+    });
+    for (const file of [...edited, ...edited]) {
+      await request(socketPath(root), { op: 'changed', file }, 1000);
+      // A check means that the agent is still editing.
+      await new Promise((done) => setTimeout(done, 250));
+      await request(socketPath(root), { op: 'check', input: writeInput(root) }, 1000);
+    }
+    expect(await service.status()).toEqual({ ...before, staleFiles: 2 });
+    await expect.poll(() => service.status()).toMatchObject({ staleFiles: 0, lastReport: { filesChanged: 2 } });
+  });
+
   it('takes over the socket of a daemon that died', async () => {
     const { root } = sampleRepo();
     const first = await start(root);

@@ -22,11 +22,15 @@ export interface DaemonOptions {
   embedder?: Embedder;
   /** Stops after this long without a request. */
   idleMs?: number;
+  /** Indexes edited files after this long without another edit. */
+  settleMs?: number;
   /** Brings the index up to date right after the start. */
   refresh?: boolean;
 }
 
 const IDLE_MS = 60 * 60 * 1000;
+/** Indexing keeps the daemon busy for up to a second, and a check that comes in meanwhile would be late. */
+const SETTLE_MS = 1500;
 const STALE_LOCK_MS = 10_000;
 
 const querySchema = z.object({
@@ -104,6 +108,8 @@ export async function startDaemon(root: string, options: DaemonOptions = {}): Pr
   const connections = new Set<Socket>();
   let active: { key: string; service: Service } | undefined;
   let idle: NodeJS.Timeout | undefined;
+  let settle: NodeJS.Timeout | undefined;
+  const edited = new Set<string>();
   let finish = (): void => undefined;
   const stopped = new Promise<void>((resolve) => {
     finish = resolve;
@@ -127,8 +133,20 @@ export async function startDaemon(root: string, options: DaemonOptions = {}): Pr
     return active.service;
   };
 
+  /** Indexes the edited files once no edit came for a while. */
+  const indexWhenSettled = (): void => {
+    clearTimeout(settle);
+    if (edited.size === 0) return;
+    settle = setTimeout(() => {
+      const files = [...edited];
+      edited.clear();
+      inBackground(Promise.resolve().then(() => service().reindexFiles(files)));
+    }, options.settleMs ?? SETTLE_MS);
+  };
+
   const stop = (): Promise<void> => {
     clearTimeout(idle);
+    clearTimeout(settle);
     server.close(() => {
       finish();
     });
@@ -156,12 +174,14 @@ export async function startDaemon(root: string, options: DaemonOptions = {}): Pr
       case 'reindex':
         return service().reindex(message.paths);
       case 'check':
+        indexWhenSettled();
         return service().check(message.input);
       case 'acknowledge':
         service().acknowledge(message.decision);
         return null;
       case 'changed':
-        inBackground(service().reindexFile(message.file));
+        edited.add(message.file);
+        indexWhenSettled();
         return null;
       case 'refresh':
         inBackground(service().reindex());

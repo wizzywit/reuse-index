@@ -54,12 +54,13 @@ function sha1(text: string): string {
   return createHash('sha1').update(text).digest('hex');
 }
 
+/** `isolatedModules`, because TypeScript fails on JSX next to `import()` in a file without imports. */
 function createProject(root: string): Project {
   const tsConfigFilePath = path.join(root, 'tsconfig.json');
   if (existsSync(tsConfigFilePath)) {
-    return new Project({ tsConfigFilePath, skipAddingFilesFromTsConfig: true });
+    return new Project({ tsConfigFilePath, skipAddingFilesFromTsConfig: true, compilerOptions: { isolatedModules: true } });
   }
-  return new Project({ compilerOptions: { allowJs: true, jsx: ts.JsxEmit.ReactJSX, strict: true } });
+  return new Project({ compilerOptions: { allowJs: true, jsx: ts.JsxEmit.ReactJSX, strict: true, isolatedModules: true } });
 }
 
 function syntaxError(project: Project, sf: SourceFile): string | null {

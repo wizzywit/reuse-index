@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { Project, ts } from 'ts-morph';
+import { ts } from 'ts-morph';
 import { z } from 'zod';
-import { extractUnits, type ExtractedUnit } from '../extract/units.js';
+import { unitsOfSnippet } from '../extract/snippet.js';
 import { repoRelative } from '../root.js';
 import { importsIn, topLevelName } from '../scope/imports.js';
 import type { Candidate, UnitKind } from '../types.js';
@@ -18,7 +18,7 @@ export interface FileEdit {
 export interface NewDeclaration {
   /** Name of the declaration; for a block, of the function it is in. */
   name: string;
-  /** `block` is logic added inside an existing function. */
+  /** `block` is code added inside an existing function; it has no summary or signature. */
   kind: UnitKind | 'block';
   exported: boolean;
   summary: string;
@@ -27,6 +27,7 @@ export interface NewDeclaration {
 }
 
 const MIN_BLOCK_LINES = 5;
+const MAX_OLD_LINES = 2;
 
 const toolSchema = z.object({
   tool_name: z.string(),
@@ -99,28 +100,39 @@ function listedExports(file: string, code: string): Set<string> {
   return names;
 }
 
-let project: Project | undefined;
+/** A line worth comparing: not empty, and more than closing brackets. */
+const hasCode = (line: string): boolean => !/^\s*[)\]};,]*\s*$/.test(line);
 
-/** Units of a few statements taken out of their file; types that come from elsewhere stay unknown. */
-function unitsOf(file: string, code: string, withFragments: boolean): ExtractedUnit[] {
-  // Shared, because a new project parses the TypeScript lib files again.
-  project ??= new Project({ useInMemoryFileSystem: true, compilerOptions: { strict: true, jsx: ts.JsxEmit.ReactJSX } });
-  // `<T>(x: T) => x` is JSX in a .tsx file and a function in a .ts file.
-  const source = project.createSourceFile(/\.[cm]?ts$/.test(file) ? '/edit.ts' : '/edit.tsx', code, { overwrite: true });
-  return extractUnits(source, '/', withFragments ? { minLines: 1, minComplexity: 1 } : null);
+/** Runs of lines that were not in the file before. A long run is split at blank lines, when each part is large enough. */
+function addedBlocks(code: string, known: ReadonlySet<string>): string[] {
+  const runs: { lines: string[]; added: number }[] = [];
+  let run: { lines: string[]; added: number } | undefined;
+  /** Lines since the last new one; a few old ones, such as a `return;`, do not end a run. */
+  let old = 0;
+  for (const line of code.split('\n')) {
+    const isBlank = line.trim() === '';
+    const isNew = hasCode(line) && !known.has(line.trim());
+    if (isNew) {
+      if (!run || old > MAX_OLD_LINES) runs.push((run = { lines: [], added: 0 }));
+      run.added++;
+      old = 0;
+    } else if (hasCode(line)) {
+      old++;
+    }
+    if (isBlank && run && run.added >= MIN_BLOCK_LINES) {
+      runs.push((run = { lines: [], added: 0 }));
+    } else {
+      run?.lines.push(line);
+    }
+  }
+  return runs.flatMap((r, i) => {
+    if (r.added < MIN_BLOCK_LINES) return [];
+    // What follows a blank line and is too small on its own stays with the part before it.
+    const next = runs[i + 1];
+    const tail = next && next.added > 0 && next.added < MIN_BLOCK_LINES ? ['', ...next.lines] : [];
+    return [[...r.lines, ...tail].join('\n').trim()];
+  });
 }
-
-const lines = (code: string): string[] =>
-  code
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l !== '' && !/^[)\]};,]+$/.test(l));
-
-const describe = (u: ExtractedUnit): Omit<NewDeclaration, 'name' | 'kind' | 'exported'> => ({
-  summary: u.summary,
-  signature: u.signature,
-  code: u.code,
-});
 
 /** What an edit adds that might already exist: new declarations, and new logic inside existing functions. */
 export function newDeclarations({ file, before, after }: FileEdit): NewDeclaration[] {
@@ -133,23 +145,19 @@ export function newDeclarations({ file, before, after }: FileEdit): NewDeclarati
   if (added.length > 0) {
     const listed = listedExports(file, after);
     const names = new Set(added.map(([name]) => name));
-    for (const u of unitsOf(file, [...new Set(added.map(([, d]) => d.text))].join('\n'), false)) {
+    for (const u of unitsOfSnippet([...new Set(added.map(([, d]) => d.text))].join('\n'), file)) {
       if (u.kind === 'method' || !names.has(u.name)) continue;
       const exported = u.exported || listed.has(u.name);
       // Local types are part of the code next to them, such as the props of a component.
       if (u.kind === 'type' && !exported) continue;
-      found.push({ name: u.name, kind: u.kind, exported, ...describe(u) });
+      found.push({ name: u.name, kind: u.kind, exported, summary: u.summary, signature: u.signature, code: u.code });
     }
   }
 
   if (changed.length > 0) {
-    const known = new Set(lines(before));
+    const known = new Set(before.split('\n').map((l) => l.trim()));
     for (const [name, d] of changed) {
-      for (const u of unitsOf(file, d.text, true)) {
-        if (u.fragment?.shape !== 'statements') continue;
-        if (lines(u.code).filter((l) => !known.has(l)).length < MIN_BLOCK_LINES) continue;
-        found.push({ name, kind: 'block', exported: false, ...describe(u) });
-      }
+      for (const code of addedBlocks(d.text, known)) found.push({ name, kind: 'block', exported: false, summary: '', signature: '', code });
     }
   }
   const order = [...now.keys()];

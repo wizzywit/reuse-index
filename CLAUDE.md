@@ -23,23 +23,21 @@ Plans: `docs/superpowers/plans/`.
 - `src/store` SQLite + FTS5 + sqlite-vec · `src/embed` embedders · `src/index` incremental build
 - `src/search` hybrid search + verdicts · `src/mcp` MCP server · `src/cli.ts`, `src/bin.ts` CLI
 - `src/service` one repo's index, shared by CLI, MCP and daemon · `src/daemon` socket server and client
-- `src/hook.ts` hook script (Node built-ins only, must stay fast) · `src/hooks` edit checks
+- `src/hook.ts` hook script (Node built-ins only, must stay fast) · `src/hooks` edit checks, scored by `findSimilar`
 - `src/ledger` acknowledgements · `src/refs` callers and tests · `src/refactor` extraction · `src/init.ts`
 - `.claude-plugin/`, `hooks/` Claude Code plugin · `scripts/package.ts` builds the folder to publish
 - `eval/` recall@3 runner, `eval/agent` agent eval · `test/fixtures/sample-repo` sample monorepo
 
 ## Next steps (open)
 
-1. Agent eval (spec, "Eval plan"): the runner is `eval/agent/run.ts`. On jellyfin-web (48 sessions, 2026-12-17,
-   `eval/agent/results/jellyfin-web.md`) reuse went from 5 of 12 alone to 11 (server and skills) and 10 (with hooks
-   and gate), so the 2x target is met there, with one run per task. On bulletproof-react there was no difference (5 of
-   6 each). Open: the checks on edits gave 3 useless hints and the gate never fired, so the thresholds and what the
-   check searches for need work; time is up about 20% (target under 10%). Tune on tasks that are not in these sets.
-   Until then `hooks.mode` stays `advise` and the thresholds stay as they are.
-   Recall on a real React app is 0.89 with summaries (target 0.80), 0.78 above the floor; only 1 of 36 hits
-   reaches the 0.85 gate.
-   In a trial, a second `slugify` with the same name, signature and purpose scored 0.83, so the default gate let it
-   through. Same name plus same fingerprint may deserve its own rule; decide that with the eval.
+1. Checks on edits. How they are scored and tested: `eval/edit-checks.md`. Agent evals: runner `eval/agent/run.ts`,
+   results in `eval/agent/results/`. On Umami (2026-12-17, 9 tasks) Claude reused code in 4 alone, 8 with server and
+   skills, 9 with hooks and gate; time +3%. Open: hints for code added inside a function were right in 0 of 5 cases,
+   for new functions in 4 of 5. Tune on tasks and repositories that are in none of the sets (jellyfin-web, Umami,
+   bulletproof-react). Until then `hooks.mode` stays `advise` and the limits stay at 0.6 and 0.85.
+   Equal names are no reason to block: in jellyfin-web many functions called `showEditor` do different jobs.
+   The hook keeps errors to itself, so look at `hookErrors` in an eval before judging the hints.
+   Recall on a real React app is 0.89 with summaries (target 0.80), 0.78 above the floor.
 2. npm release: `.github/workflows/release.yml` publishes from `main` when the version is new. 0.1.0 was
    published by hand on 2026-12-17. Connecting npmjs.com to the workflow is the owner's step (README, "Connect npm
    once"). Never raise the version unasked.

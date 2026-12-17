@@ -1,14 +1,15 @@
-import { Project, ts } from 'ts-morph';
 import type { Config, Weights } from '../config.js';
 import { createEmbedder, type Embedder } from '../embed/embedder.js';
 import { fingerprintCompat } from '../extract/fingerprint.js';
 import { reactCompat } from '../extract/react-shape.js';
-import { extractUnits, type ExtractedUnit } from '../extract/units.js';
+import { unitsOfSnippet } from '../extract/snippet.js';
+import type { ExtractedUnit } from '../extract/units.js';
 import { repoRelative } from '../root.js';
 import { createImportResolver, type ImportTarget } from '../scope/imports.js';
 import { loadWorkspace, type Workspace } from '../scope/workspace.js';
 import { IndexMissingError, openIndex } from '../store/open-index.js';
 import type { Candidate, Query, ScoreParts, Unit, Verdict } from '../types.js';
+import { createOverlap, type Overlap } from './overlap.js';
 
 export { IndexMissingError };
 
@@ -20,17 +21,36 @@ export class QueryValidationError extends Error {
 }
 
 export interface Searcher {
-  /** `embedText` is embedded and matched by keyword instead of the query's own text. */
-  findReusable(query: Query, options?: { embedText?: string }): Promise<Candidate[]>;
+  findReusable(query: Query): Promise<Candidate[]>;
+  /** Existing code that does the job of code someone just wrote; up to 10, because the caller leaves some out. */
+  findSimilar(draft: Draft): Promise<Candidate[]>;
   close(): void;
 }
+
+export interface Draft {
+  /** What is embedded and matched by keyword; short, because it costs about 1 ms per token. */
+  text: string;
+  /** All of it; its names are compared with those of every unit. */
+  code: string;
+  file: string;
+  /** A type is compared with types only, anything else with everything but types. */
+  isType: boolean;
+}
+
+/**
+ * How a draft is scored. Measured on rewritten and on ordinary functions of a large app, where a score of 0.6 was right
+ * in 9 of 10 cases; a type fingerprint added nothing there. See eval/edit-checks.md.
+ */
+const DRAFT_WEIGHTS = { semantic: 0.625, overlap: 0.3125, keyword: 0.0625 };
 
 /** How many hits each retrieval path contributes to the candidate pool. */
 const POOL = 20;
 /** Fingerprint matches below this do not enter the pool on their own. */
 const FINGERPRINT_POOL_MIN = 0.5;
 /** A common shape such as `(string) -> string` fits hundreds of units, and each one in the pool costs time. */
-const MAX_SHAPED = 100;
+const MAX_ALIKE = 100;
+/** Sharing fewer names than this does not bring a unit into the pool on its own. */
+const OVERLAP_POOL_MIN = 0.2;
 /** Most hits one path looks through; sqlite-vec accepts no more than 4096. */
 const MAX_HITS = 4096;
 const MAX_K = 10;
@@ -44,19 +64,20 @@ interface Eligible {
   family: string;
 }
 
-let snippetProject: Project | undefined;
+/** One search: what to look for, and how its three signals make a score. */
+interface Plan {
+  text: string;
+  file: string | undefined;
+  limit: number;
+  /** Likeness that can be computed for every unit at once: the type fingerprint, or the names in the code. */
+  form: { scores: ReadonlyMap<string, number>; poolMin: number };
+  accepts: (unit: Unit) => boolean;
+  score: (semantic: number, form: number, keyword: number) => { score: number; parts: ScoreParts };
+}
 
 /** The first function-like unit in a code snippet, or null. */
-function unitOfCode(code: string, file?: string): ExtractedUnit | null {
-  // Shared between calls: a new project parses the TypeScript lib files again, about 100 ms each time.
-  snippetProject ??= new Project({
-    useInMemoryFileSystem: true,
-    compilerOptions: { strict: true, jsx: ts.JsxEmit.ReactJSX },
-  });
-  // `<T>(x: T) => x` is JSX in a .tsx file and a function in a .ts file.
-  const sf = snippetProject.createSourceFile(/\.[cm]?ts$/.test(file ?? '') ? '/query.ts' : '/query.tsx', code, { overwrite: true });
-  return extractUnits(sf, '/', null).find((u) => u.typeFingerprint !== '') ?? null;
-}
+const unitOfCode = (code: string, file?: string): ExtractedUnit | null =>
+  unitsOfSnippet(code, file).find((u) => u.typeFingerprint !== '') ?? null;
 
 /** Fingerprint of the first function-like unit in a code snippet, or null. */
 export const fingerprintOfCode = (code: string): string | null => unitOfCode(code)?.typeFingerprint ?? null;
@@ -132,94 +153,120 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
     return verdict === null ? null : { unit, target, verdict, family: unit.fragment?.parentId ?? id };
   };
 
+  // Built with the first draft; plain searches do not need it.
+  let overlap: Overlap | undefined;
+
+  const search = async ({ text, file, limit, form, accepts, score: scoreOf }: Plan): Promise<Candidate[]> => {
+    const qv = await embedder.embedQuery(text);
+    const eligible = new Map<string, Eligible | null>();
+    const check = (id: string): Eligible | null => {
+      const known = eligible.get(id);
+      if (known !== undefined) return known;
+      const found = eligibility(id, file);
+      const result = found && accepts(found.unit) ? found : null;
+      eligible.set(id, result);
+      return result;
+    };
+    /** The best hits that can be returned, from POOL different units or as many as there are. */
+    const widen = <T extends { id: string }>(hitsOf: (count: number) => T[]): T[] => {
+      for (let count = POOL; ; count *= 4) {
+        const hits = hitsOf(Math.min(count, MAX_HITS));
+        const families = new Set<string>();
+        const kept = hits.filter((h) => {
+          const family = check(h.id)?.family;
+          return family !== undefined && (families.has(family) || (families.size < POOL && families.add(family)));
+        });
+        if (families.size >= POOL || hits.length < count || count >= MAX_HITS) return kept;
+      }
+    };
+
+    const keyword = new Map(widen((n) => store.keywordSearch(text, n)).map((h) => [h.id, h.score]));
+    const near = widen((n) => store.vectorSearch(qv, n)).map((h) => h.id);
+    const alike = [...form.scores]
+      .filter(([, s]) => s >= form.poolMin)
+      .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+      .slice(0, MAX_ALIKE)
+      .map(([id]) => id);
+    const pool = [...new Set([...near, ...keyword.keys(), ...alike])].flatMap((id) => check(id) ?? []);
+    const semantic = store.similarities(qv, pool.map((e) => e.unit.id));
+    // Relative to the best hit that can be returned, so a filtered unit does not lower the others.
+    const bestKeyword = pool.reduce((best, e) => Math.max(best, keyword.get(e.unit.id) ?? 0), 0);
+
+    const candidates: Candidate[] = [];
+    for (const { unit, target, verdict } of pool) {
+      const { id } = unit;
+      const { score, parts } = scoreOf(
+        Math.max(0, semantic.get(id) ?? 0),
+        form.scores.get(id) ?? 0,
+        bestKeyword === 0 ? 0 : (keyword.get(id) ?? 0) / bestKeyword,
+      );
+      if (score < config.floorScore) continue;
+      candidates.push({
+        id: unit.id,
+        name: unit.name,
+        kind: unit.kind,
+        file: unit.file,
+        startLine: unit.startLine,
+        endLine: unit.endLine,
+        importPath: target.importPath,
+        importName: unit.fragment ? null : target.importName,
+        signature: unit.signature,
+        summary: unit.summary,
+        score: Math.round(score * 1000) / 1000,
+        verdict,
+        parts,
+        fragment: unit.fragment,
+      });
+    }
+    // A large unit and its parts often match together; the best of them speaks for all, the whole unit on a tie.
+    const families = new Set<string>();
+    return candidates
+      .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+      .filter((c) => {
+        const family = c.fragment?.parentId ?? c.id;
+        return !families.has(family) && families.add(family);
+      })
+      .slice(0, limit);
+  };
+
   return {
-    async findReusable(query, options = {}) {
-      const { text: ownText, k } = validate(query);
-      const text = options.embedText ?? ownText;
+    async findReusable(query) {
+      const { text, k } = validate(query);
       const file = queryFile(config.root, query.file);
-      const limit = k > 0 ? k : config.maxCandidates;
       const draft = query.code ? unitOfCode(query.code, file) : null;
       const weights = draft === null ? weightsWithoutFingerprint(config.weights) : config.weights;
-
-      const qv = await embedder.embedQuery(text);
-      const fpScores = new Map<string, number>();
+      const scores = new Map<string, number>();
       if (draft !== null) {
         for (const f of fingerprints) {
           const score = formCompat(draft, f);
-          if (score > 0) fpScores.set(f.id, score);
+          if (score > 0) scores.set(f.id, score);
         }
       }
-
-      const eligible = new Map<string, Eligible | null>();
-      const check = (id: string): Eligible | null => {
-        const known = eligible.get(id);
-        if (known !== undefined) return known;
-        const result = eligibility(id, file);
-        eligible.set(id, result);
-        return result;
-      };
-      /** The best hits that can be returned, from POOL different units or as many as there are. */
-      const widen = <T extends { id: string }>(search: (count: number) => T[]): T[] => {
-        for (let count = POOL; ; count *= 4) {
-          const hits = search(Math.min(count, MAX_HITS));
-          const families = new Set<string>();
-          const kept = hits.filter((h) => {
-            const family = check(h.id)?.family;
-            return family !== undefined && (families.has(family) || (families.size < POOL && families.add(family)));
-          });
-          if (families.size >= POOL || hits.length < count || count >= MAX_HITS) return kept;
-        }
-      };
-
-      const keyword = new Map(widen((n) => store.keywordSearch(text, n)).map((h) => [h.id, h.score]));
-      const near = widen((n) => store.vectorSearch(qv, n)).map((h) => h.id);
-      const shaped = [...fpScores]
-        .filter(([, s]) => s >= FINGERPRINT_POOL_MIN)
-        .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
-        .slice(0, MAX_SHAPED)
-        .map(([id]) => id);
-      const pool = [...new Set([...near, ...keyword.keys(), ...shaped])].flatMap((id) => check(id) ?? []);
-      const semantic = store.similarities(qv, pool.map((e) => e.unit.id));
-      // Relative to the best hit that can be returned, so a filtered unit does not lower the others.
-      const bestKeyword = pool.reduce((best, e) => Math.max(best, keyword.get(e.unit.id) ?? 0), 0);
-
-      const candidates: Candidate[] = [];
-      for (const { unit, target, verdict } of pool) {
-        const { id } = unit;
-        const parts: ScoreParts = {
-          semantic: Math.max(0, semantic.get(id) ?? 0),
-          fingerprint: fpScores.get(id) ?? 0,
-          keyword: bestKeyword === 0 ? 0 : (keyword.get(id) ?? 0) / bestKeyword,
-        };
-        const score =
-          weights.semantic * parts.semantic + weights.fingerprint * parts.fingerprint + weights.keyword * parts.keyword;
-        if (score < config.floorScore) continue;
-        candidates.push({
-          id: unit.id,
-          name: unit.name,
-          kind: unit.kind,
-          file: unit.file,
-          startLine: unit.startLine,
-          endLine: unit.endLine,
-          importPath: target.importPath,
-          importName: unit.fragment ? null : target.importName,
-          signature: unit.signature,
-          summary: unit.summary,
-          score: Math.round(score * 1000) / 1000,
-          verdict,
-          parts,
-          fragment: unit.fragment,
-        });
-      }
-      // A large unit and its parts often match together; the best of them speaks for all, the whole unit on a tie.
-      const families = new Set<string>();
-      return candidates
-        .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
-        .filter((c) => {
-          const family = c.fragment?.parentId ?? c.id;
-          return !families.has(family) && families.add(family);
-        })
-        .slice(0, limit);
+      return search({
+        text,
+        file,
+        limit: k > 0 ? k : config.maxCandidates,
+        form: { scores, poolMin: FINGERPRINT_POOL_MIN },
+        accepts: () => true,
+        score: (semantic, fingerprint, keyword) => ({
+          score: weights.semantic * semantic + weights.fingerprint * fingerprint + weights.keyword * keyword,
+          parts: { semantic, fingerprint, keyword },
+        }),
+      });
+    },
+    async findSimilar({ text, code, file, isType }) {
+      overlap ??= createOverlap(store.allUnits().map((u) => ({ id: u.id, code: u.code, isPart: u.fragment !== null })));
+      return search({
+        text,
+        file: queryFile(config.root, file),
+        limit: MAX_K,
+        form: { scores: overlap.scores(code), poolMin: OVERLAP_POOL_MIN },
+        accepts: (unit) => (unit.kind === 'type') === isType,
+        score: (semantic, shared, keyword) => ({
+          score: DRAFT_WEIGHTS.semantic * semantic + DRAFT_WEIGHTS.overlap * shared + DRAFT_WEIGHTS.keyword * keyword,
+          parts: { semantic, fingerprint: 0, keyword, overlap: shared },
+        }),
+      });
     },
     close() {
       store.close();
