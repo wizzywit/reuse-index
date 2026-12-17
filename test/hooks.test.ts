@@ -267,7 +267,7 @@ export function humanizeDuration(ms: number, opts?: { short: boolean }): string 
     const asked: string[] = [];
     const r = await checkEdit({ file: 'src/new.ts', before: '', after }, config, {
       find: async ({ text }) => {
-        asked.push(text);
+        asked.push(text ?? '');
         await new Promise((done) => setTimeout(done, 300));
         return asked.length === 1 ? [candidate] : [];
       },

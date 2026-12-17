@@ -28,8 +28,12 @@ export interface Searcher {
 }
 
 export interface Draft {
-  /** What is embedded and matched by keyword; short, because it costs about 1 ms per token. */
-  text: string;
+  /**
+   * What is embedded and matched by keyword; short, because it costs about 1 ms per token. Null for code without a name
+   * or signature, such as a few lines inside a function: for those, only the names they use tell a copy from code that
+   * merely belongs to the same feature.
+   */
+  text: string | null;
   /** All of it; its names are compared with those of every unit. */
   code: string;
   file: string;
@@ -66,7 +70,8 @@ interface Eligible {
 
 /** One search: what to look for, and how its three signals make a score. */
 interface Plan {
-  text: string;
+  /** Null to leave out meaning and keywords. */
+  text: string | null;
   file: string | undefined;
   limit: number;
   /** Likeness that can be computed for every unit at once: the type fingerprint, or the names in the code. */
@@ -157,7 +162,7 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
   let overlap: Overlap | undefined;
 
   const search = async ({ text, file, limit, form, accepts, score: scoreOf }: Plan): Promise<Candidate[]> => {
-    const qv = await embedder.embedQuery(text);
+    const qv = text === null ? null : await embedder.embedQuery(text);
     const eligible = new Map<string, Eligible | null>();
     const check = (id: string): Eligible | null => {
       const known = eligible.get(id);
@@ -180,15 +185,15 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
       }
     };
 
-    const keyword = new Map(widen((n) => store.keywordSearch(text, n)).map((h) => [h.id, h.score]));
-    const near = widen((n) => store.vectorSearch(qv, n)).map((h) => h.id);
+    const keyword = new Map(text === null ? [] : widen((n) => store.keywordSearch(text, n)).map((h) => [h.id, h.score]));
+    const near = qv === null ? [] : widen((n) => store.vectorSearch(qv, n)).map((h) => h.id);
     const alike = [...form.scores]
       .filter(([, s]) => s >= form.poolMin)
       .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
       .slice(0, MAX_ALIKE)
       .map(([id]) => id);
     const pool = [...new Set([...near, ...keyword.keys(), ...alike])].flatMap((id) => check(id) ?? []);
-    const semantic = store.similarities(qv, pool.map((e) => e.unit.id));
+    const semantic = qv === null ? new Map<string, number>() : store.similarities(qv, pool.map((e) => e.unit.id));
     // Relative to the best hit that can be returned, so a filtered unit does not lower the others.
     const bestKeyword = pool.reduce((best, e) => Math.max(best, keyword.get(e.unit.id) ?? 0), 0);
 
@@ -260,10 +265,13 @@ export async function createSearcher(config: Config, deps: { embedder?: Embedder
         text,
         file: queryFile(config.root, file),
         limit: MAX_K,
-        form: { scores: overlap.scores(code), poolMin: OVERLAP_POOL_MIN },
+        form: { scores: text === null ? overlap.contained(code) : overlap.scores(code), poolMin: OVERLAP_POOL_MIN },
         accepts: (unit) => (unit.kind === 'type') === isType,
         score: (semantic, shared, keyword) => ({
-          score: DRAFT_WEIGHTS.semantic * semantic + DRAFT_WEIGHTS.overlap * shared + DRAFT_WEIGHTS.keyword * keyword,
+          score:
+            text === null
+              ? shared
+              : DRAFT_WEIGHTS.semantic * semantic + DRAFT_WEIGHTS.overlap * shared + DRAFT_WEIGHTS.keyword * keyword,
           parts: { semantic, fingerprint: 0, keyword, overlap: shared },
         }),
       });

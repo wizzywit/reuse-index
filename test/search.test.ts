@@ -224,6 +224,19 @@ describe('findReusable', () => {
     expect(await searcher.findReusable({ intent: 'quantum entanglement' })).toEqual([]);
   });
 
+  it('compares code without a name by the names it uses, without asking the model', async () => {
+    const { root, config } = sampleRepo();
+    writeFileSync(path.join(root, 'packages/utils/src/avatar.ts'), 'export function avatarUrl(user: User): string {\n  const size = window.devicePixelRatio * WIDTH;\n  return images.getUrl(user.id, { size, tag: user.imageTag });\n}\n');
+    await buildIndex(config);
+    const silent = { dims: 64, embedDocuments: () => Promise.reject(new Error('asked')), embedQuery: () => Promise.reject(new Error('asked')) };
+    const searcher = await createSearcher({ ...config, floorScore: 0.6 }, { embedder: silent });
+    const draft = { text: null, file: 'packages/utils/src/card.ts', isType: false };
+    const same = await searcher.findSimilar({ ...draft, code: 'const size = window.devicePixelRatio * WIDTH;\nconst url = images.getUrl(user.id, { size, tag: user.imageTag });' });
+    expect(same.map((c) => c.name)).toEqual(['avatarUrl']);
+    expect(await searcher.findSimilar({ ...draft, code: 'const open = useState(false);\nconst toggle = () => setOpen(!open);' })).toEqual([]);
+    searcher.close();
+  });
+
   it('gives an edit check more than it shows, so what it leaves out does not hide the rest', async () => {
     const { config } = sampleRepo();
     await buildIndex(config);

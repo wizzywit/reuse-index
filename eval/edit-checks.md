@@ -70,3 +70,40 @@ Rules, fixed before the first number:
 The agent sessions are in [`agent/results/umami.md`](agent/results/umami.md). There, hints for a new function were right
 in 4 of 5 cases, and hints for code added inside a function in 0 of 5. The weights and limits have not been changed
 since. Better hints for code added inside a function are the next thing to work on, with other tasks.
+
+## Code added inside a function
+
+The test above used whole functions. In the agent sessions, the hints for code added inside an existing function were the
+weak part, so this kind was looked at on its own.
+
+**Data:** 300 additions of 5 or more new lines that people made inside existing functions, 150 from the Git history of
+each of jellyfin-web and Umami. Claude Sonnet judged the best matches without seeing a score: 599 pairs in all.
+
+**What was wrong:** such code has no name, signature, or description. Its meaning then says what feature it belongs to, and
+everything around it belongs to the same one. How well each signal tells right from wrong matches, where 0.5 is chance:
+
+| Signal | Value |
+| --- | --- |
+| Meaning | 0.57 |
+| Keywords | 0.42 |
+| Shared names | 0.82 |
+
+**Now:** only names count. The score is the mean of two shares: how alike the names of both pieces are, and how much of the
+names in the added code the existing code has. It needs at least two names in common. Tried and worse: each share alone,
+and two ways to weigh them.
+
+| At 0.6 | Hints | Right |
+| --- | --- | --- |
+| Before | 60 | 44 (73%) |
+| Now | 45 | 41 (91%) |
+
+### Test on two more repositories
+
+Rules, fixed before the first number:
+
+- **Repositories:** [Excalidraw](https://github.com/excalidraw/excalidraw) and
+  [Documenso](https://github.com/documenso/documenso) at their latest commit on 2026-12-17 (`0d01218` and `3dc2e13`).
+- **Data:** additions from their Git history of the last 12 months, made in the same way, at most 500 per repository,
+  picked at random.
+- **Judged:** every match at 0.6 or more, at most two per addition, with the same question.
+- **Reported:** hints, and those where the first match is right. The limit and the score do not change after the first number.

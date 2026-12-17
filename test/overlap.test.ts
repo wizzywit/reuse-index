@@ -15,6 +15,30 @@ describe('codeWords', () => {
   });
 });
 
+describe('createOverlap, for code without a name of its own', () => {
+  const overlap = createOverlap([
+    { id: 'copy', code: 'function flag(user) { const size = window.devicePixelRatio * WIDTH; return images.getUrl(user, { size, tag: user.imageTag }); }' },
+    { id: 'huge', code: `function page() { window.devicePixelRatio; images.getUrl(); WIDTH; ${Array.from({ length: 60 }, (_, i) => `step${i}();`).join(' ')} }` },
+    { id: 'other', code: 'function list(user) { return user.items; }' },
+  ]);
+  const added = 'const size = window.devicePixelRatio * WIDTH; setUrl(images.getUrl(user, { size, tag: user.imageTag }));';
+
+  it('prefers a unit with the same names over a large one that has them among many others', () => {
+    const { copy = 0, huge = 0, other = 0 } = Object.fromEntries(overlap.contained(added));
+    expect(copy).toBeGreaterThan(0.5);
+    expect(huge).toBeLessThan(0.4);
+    expect(other).toBe(0);
+  });
+
+  it('is 1 for the same names', () => {
+    expect(overlap.contained('const list = (user) => user.items;').get('other')).toBeCloseTo(1);
+  });
+
+  it('needs more than one shared name', () => {
+    expect(overlap.contained('imageTag;').size).toBe(0);
+  });
+});
+
 describe('createOverlap', () => {
   const overlap = createOverlap([
     { id: 'box', code: 'const box = (text) => sanitize(markdown(text));' },
