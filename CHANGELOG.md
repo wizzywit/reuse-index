@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.5
 
 - **Better hints for code added inside an existing function.** A check now compares only the names such code uses. On 500
   additions from the history of Excalidraw, 64% of the hints were right instead of 46%, with 10 wrong ones instead of 32.
