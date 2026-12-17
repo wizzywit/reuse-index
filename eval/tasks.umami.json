@@ -1,0 +1,77 @@
+[
+  {
+    "id": "user-delete-type-username",
+    "kind": "reuse",
+    "prompt": "Deleting a user in the admin area (Admin > Users, delete action of a row) is too easy to do by accident: one click in the dialog is enough. Before the account is deleted, the admin must type the username of that user into a text field. The delete button of the dialog must only go through when the typed text is exactly the username; otherwise the form reports the field as invalid and nothing is deleted. The dialog tells the admin what to type, has a cancel button, shows the delete button in the red danger style with a loading state while the request runs, and shows the error if the request fails.",
+    "expected": ["src/components/common/TypeConfirmationForm.tsx#TypeConfirmationForm"]
+  },
+  {
+    "id": "charts-without-animation",
+    "kind": "reuse",
+    "prompt": "The bar, line and pie charts grow into place each time they are drawn. Some people get dizzy from movement and have asked their operating system to show less of it. For these people all charts in the app must appear and update at once, without any animation, including the chart on the realtime page. If the person changes the system setting while a page is open, the next chart update must respect it without a reload. Everybody else keeps the animation as it is today.",
+    "expected": ["src/components/hooks/useReducedMotion.ts#useReducedMotion"]
+  },
+  {
+    "id": "join-team-without-owner",
+    "kind": "reuse",
+    "prompt": "An administrator can remove the owner of a team from that team, and then nobody is responsible for it any more. People who still have the access code can join such a team today. Change the API behind the 'Join team' dialog so that joining a team in which no member has the owner role is refused with a 400 response and the message 'This team has no owner.'. An unknown access code and a person who is already a member must give the same responses as today.",
+    "expected": ["src/queries/prisma/team.ts#getTeamOwner"]
+  },
+  {
+    "id": "funnel-mark-worst-step",
+    "kind": "reuse",
+    "prompt": "On the Funnels page of a website, each saved funnel is shown as a card with its steps below each other. Make it obvious at a glance where a funnel leaks: mark the one step that loses the largest share of the visitors who reached the step before it, for example with a small red badge 'Largest loss' next to the step's name (plain English text is fine). The share counts, not the number of visitors. With a tie the earlier step is marked. The first step is never marked, and nothing is marked when no visitors were lost or when the funnel has only two steps.",
+    "expected": ["src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelExpandedView.tsx#getBottleneckIndex"]
+  },
+  {
+    "id": "login-back-to-requested-page",
+    "kind": "reuse",
+    "prompt": "When somebody who is not signed in opens a link to a page inside the app, for example a website's events page with a date range and filters in the address, they are sent to the login page and after signing in they land on the home page. They should land on the page they had asked for, with the same query parameters, also when their account asks for a two-factor code in between. This must work once per login: the next login without such a link goes to the home page again. Only pages inside this app may be used as the target, never another site. It is only needed for self-hosted installations, not for cloud mode, which has its own login page.",
+    "expected": [
+      "src/lib/return-url.ts#setReturnUrl",
+      "src/lib/return-url.ts#isSafeReturnUrl"
+    ]
+  },
+  {
+    "id": "attribution-step-placeholder",
+    "kind": "reuse",
+    "prompt": "In the Attribution report of a website you choose a conversion step: a page path or an event name, and only exact matches count. Let people use * in the conversion step as a placeholder for any text, so that /products/* counts views of every page below /products/ and signup* counts every event that starts with signup. A * can stand anywhere and more than once. All other characters, also % and _, must be taken literally, and a step without * must work exactly as today. All numbers of the report (totals, sources, campaigns and so on) must follow the new rule, on PostgreSQL as well as on ClickHouse.",
+    "expected": ["src/lib/search.ts#getWildcardMatch"]
+  },
+  {
+    "id": "overview-query-parameters-tab",
+    "kind": "reuse",
+    "prompt": "On the overview page of a website, the 'Pages' panel has tabs for path, URL, entry and exit. Add a tab 'Query parameters' that shows which single parameters visitors arrive with. The address /shop?color=red&size=m counts for two rows, color=red and size=m, and each row shows the sum of the visitors of all query strings that contain this parameter with this value. Values are shown in readable form (a space instead of %20). Show the rows with the most visitors first, with percentages like in the other tabs; the rows do not have to be clickable.",
+    "expected": ["src/lib/filters.ts#paramFilter"]
+  },
+  {
+    "id": "realtime-readable-referrers",
+    "kind": "reuse",
+    "prompt": "Customers with visitors from German, Russian or Japanese sites complain about the Referrers list on the Realtime page of a website: it shows addresses such as xn--mnchen-3ya.de, where they expect to read münchen.de. Show these domain names there the way people write them in their own language. The link behind each row must still open the same site, ordinary domain names must look as they do today, and a name that cannot be converted is shown unchanged.",
+    "expected": ["src/lib/format.ts#decodePunycodeDomain"]
+  },
+  {
+    "id": "journey-click-elsewhere-resets",
+    "kind": "reuse",
+    "prompt": "In the Journeys report of a website, clicking a page or event box selects it and fades out all the paths that do not run through it. People do not find out how to get back to the full picture. When a box is selected and the person clicks anywhere else on the page, also outside the report such as on an empty part of the page or in the header, the selection must be cleared. Clicks on the boxes themselves keep working as they do today: another box becomes the selected one, and a click on the selected box clears it.",
+    "expected": ["src/components/hooks/useDocumentClick.ts#useDocumentClick"]
+  },
+  {
+    "id": "overview-seven-day-average",
+    "kind": "control",
+    "prompt": "The daily bars in the main chart on a website's overview page jump up and down between weekdays and weekends, so it is hard to see whether traffic grows. When the chart shows one bar per day and covers at least 14 days, draw an additional thin line '7-day average' (plain English text is fine) over the bars. Its value for a day is the mean number of visitors of that day and the six days before it; days without data count as 0, and for the first six days of the chart the mean covers only the days that are shown. With any other unit, or fewer days, the chart stays as it is.",
+    "expected": []
+  },
+  {
+    "id": "password-strength-hint",
+    "kind": "control",
+    "prompt": "In the dialog for changing your own password (Settings > Security), show below the new password field how good the password is while the person types: 'Weak', 'Fair' or 'Strong' (plain English text is fine) with a small bar in red, yellow or green. A password is weak if it is shorter than 8 characters or uses only one kind of character (lower case, upper case, digits, other). It is strong if it has at least 12 characters and uses at least three kinds. Everything else is fair. Nothing is shown while the field is empty, and the hint never stops somebody from saving.",
+    "expected": []
+  },
+  {
+    "id": "website-search-highlight",
+    "kind": "control",
+    "prompt": "The list on the Websites page has a search field that finds websites by name or domain. With many similar names it is hard to see why a row was found. While a search is active, emphasise every place where the search text occurs in the name and in the domain of each row with a light yellow background. Upper and lower case do not matter, the text itself must keep its original spelling, and characters such as . or ( in the search text are ordinary characters. Without a search the list looks as it does today.",
+    "expected": []
+  }
+]
