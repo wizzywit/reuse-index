@@ -141,8 +141,8 @@ A result names the existing code and says how to reuse it (shortened):
 
 ## What your agent sees
 
-When Claude Code writes a new function that looks like an existing one, it gets this hint together with the result of
-the edit, and can still switch to the existing code:
+When Claude Code writes a new function that looks like an existing one, it gets a hint like this one together with the
+result of the edit, and can still switch to the existing code:
 
 ```text
 reuse-index found existing code that may already do this:
@@ -362,8 +362,8 @@ still get a suggestion above the floor; without, none do.
 Queries and summaries were written by separate agents that did not see each other's work (for this repository,
 the queries were written before the summaries). The query files are in [`eval/`](eval).
 
-Only 1 of the 36 React app queries finds its target with a score of 0.85 or more. At the default `gateScore`,
-the gate therefore blocks only near copies. How the checks on edits are scored and tested is described in
+Only 1 of the 36 React app queries finds its target with a score of 0.85 or more. These scores are for searches; checks
+on edits have their own. How it works and how it was tested is described in
 [`eval/edit-checks.md`](eval/edit-checks.md).
 
 ### Hook latency
@@ -371,6 +371,8 @@ the gate therefore blocks only near copies. How the checks on edits are scored a
 Measured on an M1 Pro with the real model, including the start of Node: about 160 to 180 ms for an edit that adds a
 function and 45 ms for one that adds none. The first check after the daemon starts takes 0.5 to 1 second, depending on
 the size of the repository.
+
+In recorded agent sessions, played again at their pace, a check took 110 ms on average and none timed out.
 
 While a large repository is indexed for the first time, a check can take up to two seconds and then lets the edit
 through.
@@ -383,9 +385,9 @@ checked by hand.
 
 | Reused existing code | Claude alone | With server and skills | With hooks and gate as well |
 | --- | --- | --- | --- |
-| [Mastodon](eval/agent/results/mastodon.md), 9 tasks, version 0.1.5 | 4 | not tested | **9** |
-| [Umami](eval/agent/results/umami.md), 9 tasks, version 0.1.4 | 4 | 8 | **9** |
-| [jellyfin-web](eval/agent/results/jellyfin-web.md), 12 hard tasks, version 0.1.2 | 5 | **11** | **10** |
+| [Mastodon](eval/agent/results/mastodon.md), 9 tasks | 4 | not tested | **9** |
+| [Umami](eval/agent/results/umami.md), 9 tasks | 4 | 8 | **9** |
+| [jellyfin-web](eval/agent/results/jellyfin-web.md), 12 hard tasks | 5 | **11** | **10** |
 | [Small, tidy app](eval/agent/results/pilot.jsonl), 6 tasks, pilot | 5 | 5 | 5 |
 
 | On Umami | Claude alone | With server and skills | With hooks and gate as well |
@@ -398,13 +400,14 @@ Keep in mind:
 
 - The tasks were chosen because fitting code exists. Expect a smaller gap in everyday work.
 - It is one session per task, with one model, so the exact numbers would vary.
-- The Umami numbers are from a second round. The first one showed two problems, and after the fixes the tasks were
-  repeated. In the first round, the server and skills alone reached 5 of 9, and the hooks and gate 9 of 9.
-- Hints explain only a small part of the gain. On Umami, the checks on edits gave 10 hints in 24 sessions, and 4 of
-  them were right. They changed the result of one task, in both rounds. All 5 hints for code added inside a function
-  were wrong; the [score for those](eval/edit-checks.md#code-added-inside-a-function) has changed since, and they no
-  longer appear. The gate did not block anything. On Mastodon there were no hints at all, because Claude had searched
-  before it wrote.
+- The Umami tasks were run twice with reuse-index, and the table shows the second run. In the first run, the server and
+  skills reached 5 of 9, and the hooks and gate 9 of 9.
+- Most of the gain comes from searching before writing, not from the hints. On Umami, the checks on edits gave 10 hints
+  in 24 sessions: 4 of the 5 for new functions were right, and none of the 5 for code added inside a function. They
+  changed the result of one task, in both runs. On Mastodon there were no hints, because Claude had searched before it
+  wrote. The gate did not block anything.
+- In larger [tests of the checks alone](eval/edit-checks.md), on code they had not seen, about two of three hints were
+  right.
 - On Mastodon, a task took 22.4 s instead of 20.3 s on average, and the cost rose by 10%.
 
 To run it on an indexed repository:
