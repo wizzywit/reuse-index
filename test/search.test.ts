@@ -117,6 +117,10 @@ describe('findReusable', () => {
     expect(fingerprintOfCode('const notAFunction = 1;')).toBeNull();
   });
 
+  it('fingerprints a component that loads code on demand', () => {
+    expect(fingerprintOfCode("const Menu = () => { const open = () => import('./lib'); return <div>{open}</div>; };")).not.toBeNull();
+  });
+
   it('looks past matches it cannot return', async () => {
     const repo = sampleRepo();
     const file = (rel: string, text: string): void => {
@@ -218,6 +222,15 @@ describe('findReusable', () => {
     expect(results.length).toBeLessThanOrEqual(config.maxCandidates);
     for (const c of results) expect(c.score).toBeGreaterThanOrEqual(TEST_FLOOR);
     expect(await searcher.findReusable({ intent: 'quantum entanglement' })).toEqual([]);
+  });
+
+  it('gives an edit check more than it shows, so what it leaves out does not hide the rest', async () => {
+    const { config } = sampleRepo();
+    await buildIndex(config);
+    const searcher = await createSearcher({ ...config, floorScore: 0, maxCandidates: 1 });
+    const draft = { text: 'format a duration', code: 'const f = (ms) => ms;', file: 'packages/ui/src/a.ts', isType: false };
+    expect((await searcher.findSimilar(draft)).length).toBeGreaterThan(1);
+    searcher.close();
   });
 
   it('orders candidates by score', async () => {

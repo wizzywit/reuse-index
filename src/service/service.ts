@@ -152,7 +152,7 @@ export function createService(config: Config, deps: { embedder?: Embedder } = {}
       const session = sessionOf(hookInput);
 
       const result = await checkEdit(edit, config, {
-        find: (query, embedText) => withSearcher((s) => s.findReusable(query, { embedText })),
+        find: (draft) => withSearcher((s) => s.findSimilar(draft)),
         isAcknowledged: (candidate) => ledger.isAcknowledged(session, candidate),
         onBlock: (candidates) => {
           ledger.blocked(session, candidates);

@@ -52,6 +52,8 @@ export interface ScoreParts {
   semantic: number;
   fingerprint: number;
   keyword: number;
+  /** Names shared with the code; only when a draft is checked. */
+  overlap?: number;
 }
 
 export interface Candidate {

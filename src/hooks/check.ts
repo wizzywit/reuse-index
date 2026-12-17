@@ -1,6 +1,7 @@
 import type { Config } from '../config.js';
 import { splitIdentifiers } from '../text.js';
-import type { Candidate, Query } from '../types.js';
+import type { Draft } from '../search/search.js';
+import type { Candidate } from '../types.js';
 import { declaredNames, newDeclarations, usesCandidate, type FileEdit, type NewDeclaration } from './declarations.js';
 import { renderAdvice, renderBlock, type Match } from './render.js';
 
@@ -11,8 +12,7 @@ export interface CheckResult {
 }
 
 export interface CheckDeps {
-  /** `embedText` replaces the query's own text as what is embedded and matched by keyword. */
-  find(query: Query, embedText: string): Promise<Candidate[]>;
+  find(draft: Draft): Promise<Candidate[]>;
   isAcknowledged(candidate: string): boolean;
   /** Called with every candidate a block names, so an acknowledgement can be credited to the session. */
   onBlock(candidates: readonly string[]): void;
@@ -21,14 +21,18 @@ export interface CheckDeps {
 export const SILENT: CheckResult = { decision: 'silent', text: '' };
 
 const MAX_LOOKUPS = 5;
+/** No new lookup after this long: the hook waits a second, and then even what was found is lost. */
+const MAX_MS = 600;
 const MAX_SHOWN = 3;
-const BLOCK_CODE = 300;
+const MAX_SIGNATURE = 300;
+const MAX_BODY = 300;
 const GATED = new Set(['function', 'component', 'hook']);
 
-/** Short on purpose: embedding costs about 1 ms per token, and the body adds most of the tokens. */
+/** The start of the body says enough: more of it costs time and did not find more. */
 function lookupText(d: NewDeclaration): string {
-  if (d.kind === 'block') return [d.summary, d.signature, d.code.slice(0, BLOCK_CODE)].join('\n');
-  return [splitIdentifiers(d.name), d.summary, d.signature.slice(0, BLOCK_CODE)].join('\n');
+  const body = d.code.startsWith(d.signature) ? d.code.slice(d.signature.length) : d.code.slice(Math.max(0, d.code.indexOf('{')));
+  const start = (d.kind === 'block' ? d.code : body).replace(/\s+/g, ' ').trim().slice(0, MAX_BODY);
+  return [d.kind === 'block' ? '' : splitIdentifiers(d.name), d.summary, d.signature.slice(0, MAX_SIGNATURE), start].filter((t) => t !== '').join('\n');
 }
 
 /** Candidates the declaration could be a copy of: not itself, and not what the same edit removes. */
@@ -52,8 +56,15 @@ export async function checkEdit(edit: FileEdit, config: Config, deps: CheckDeps)
 
   const declared = declaredNames(edit);
   const matches: Match[] = [];
+  const started = performance.now();
   for (const declaration of declarations) {
-    const found = await deps.find({ intent: declaration.name, code: declaration.code, file: edit.file }, lookupText(declaration));
+    if (performance.now() - started > MAX_MS) break;
+    const found = await deps.find({
+      text: lookupText(declaration),
+      code: declaration.code,
+      file: edit.file,
+      isType: declaration.kind === 'type',
+    });
     for (const candidate of found) {
       if (isOther(candidate, declaration, edit, declared) && !usesCandidate(edit, declaration, candidate)) matches.push({ declaration, candidate });
     }
