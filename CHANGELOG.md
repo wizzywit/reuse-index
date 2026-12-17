@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Checks on edits no longer fail on some React code.** They did so without notice for components that load code with
+  `import()`.
+- **Better hints.** A check now compares the code itself and the names it uses, also for code added inside an existing
+  function. In a test on another app, 70% of the hints were right instead of 55%, and 8 of 9 matches that the gate
+  would block instead of 18 of 28.
+- **Fewer missed checks.** Edited files are indexed once the agent pauses, so checks no longer time out when edits come
+  quickly.
+- **Less waiting in Claude Code.** `find_reusable` is loaded at the start, which saves one request per session.
+- **Agents without hooks ask more often.** The MCP server now tells every agent when to search.
+
 ## 0.1.3
 
 No change to the tool. The README now shows the results of a test on a large app: Claude reused existing code in 11 of

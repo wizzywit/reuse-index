@@ -7,8 +7,8 @@ name or shape, and write duplicates. `reuse-index` indexes every function, compo
 type by what it does, and answers one question before new code is written: **does something here already
 do this?**
 
-> **Status:** early release. In a [test on a large, untidy app](#effect-on-agents), Claude reused existing code in 10
-> to 11 of 12 tasks with reuse-index and in 5 of 12 without it. On a small, tidy app it made no difference.
+> **Status:** early release. In [tests on two real apps](#effect-on-agents), Claude reused existing code in 19 of 21
+> tasks with reuse-index and its hooks, and in 9 of 21 without it. On a small, tidy app it made no difference.
 
 ## Contents
 
@@ -166,7 +166,8 @@ Code that already calls the match, such as a wrapper, is never blocked.
 The default `gateScore` of 0.85 is strict. In a trial, Claude was told to write a `slugify` function in a repository
 that has one with the same name, signature, and purpose. It scored 0.83 and went through. With `"gateScore": 0.8` it
 was blocked, and Claude exported the existing function instead. A lower value also blocks more edits that should go
-through; how many has not been measured.
+through: in a [test on another app](eval/edit-checks.md), 8 of 9 matches at 0.85 or more were right, and 20 of 24 at
+0.8 or more.
 
 ## Troubleshooting
 
@@ -201,7 +202,7 @@ field is optional.
 | `dims` | `256` | Size of the truncated vectors; changing it rebuilds the index |
 | `floorScore` | `0.6` | Results below this score are dropped |
 | `maxCandidates` | `3` | Default number of results |
-| `weights` | `{ "semantic": 0.6, "fingerprint": 0.25, "keyword": 0.15 }` | Score weights |
+| `weights` | `{ "semantic": 0.6, "fingerprint": 0.25, "keyword": 0.15 }` | Score weights of searches; checks on edits have their own |
 | `include` | `["**/*.{ts,tsx,js,jsx,mts,cts}"]` | Files to index |
 | `exclude` | Dependencies, build output, `*.d.ts`, tests, stories, mocks, fixtures | Files to skip; replaces the default list ([`src/config.ts`](src/config.ts)) |
 | `indexDir` | `.reuse-index` | Location of the index |
@@ -362,41 +363,47 @@ Queries and summaries were written by separate agents that did not see each othe
 the queries were written before the summaries). The query files are in [`eval/`](eval).
 
 Only 1 of the 36 React app queries finds its target with a score of 0.85 or more. At the default `gateScore`,
-the gate therefore blocks only near copies. Both thresholds are still first guesses.
+the gate therefore blocks only near copies. How the checks on edits are scored and tested is described in
+[`eval/edit-checks.md`](eval/edit-checks.md).
 
 ### Hook latency
 
-Measured on an M1 Pro with the real model, including the start of Node: about 110 ms for an edit that adds a
-function and 40 ms for one that does not. The first check after the daemon starts takes about 450 ms. In an
-index of 15,000 units, the search itself takes about 25 ms on top of the embedding.
+Measured on an M1 Pro with the real model, including the start of Node: about 160 to 180 ms for an edit that adds a
+function and 45 ms for one that adds none. The first check after the daemon starts takes 0.5 to 1 second, depending on
+the size of the repository.
 
-While a large repository is indexed for the first time, a check can take up to a second and then lets the edit
+While a large repository is indexed for the first time, a check can take up to two seconds and then lets the edit
 through.
 
 ### Effect on agents
 
-Claude Sonnet got 16 tasks in [jellyfin-web](https://github.com/jellyfin/jellyfin-web) (826 files, old JavaScript next
-to React and TypeScript), once in each of three setups. For 12 tasks the app already has fitting code; the other 4 are
-controls that need new code. Tasks and rules were fixed before the first session, and every result was checked by hand.
+Claude Sonnet got the same tasks in three setups, with one session each. In most tasks the app already has fitting code;
+the others are controls that need new code. Tasks and rules were fixed before the first session, and every result was
+checked by hand.
 
-| | Claude alone | With server and skills | With hooks and gate as well |
+| Reused existing code | Claude alone | With server and skills | With hooks and gate as well |
 | --- | --- | --- | --- |
-| Reused existing code | 5 of 12 | **11 of 12** | **10 of 12** |
-| Controls blocked by mistake | – | – | 0 of 4 |
-| Median time per task | 22 s | 27 s | 26 s |
-| Cost of all 16 tasks | $1.75 | $1.89 | $1.87 |
+| [Umami](eval/agent/results/umami.md), 9 tasks, current version | 4 | 8 | **9** |
+| [jellyfin-web](eval/agent/results/jellyfin-web.md), 12 hard tasks, version 0.1.2 | 5 | **11** | **10** |
+| [Small, tidy app](eval/agent/results/pilot.jsonl), 6 tasks, pilot | 5 | 5 | 5 |
 
-There was no task that Claude solved by reuse alone and not with the tool. Keep in mind:
+| On Umami | Claude alone | With server and skills | With hooks and gate as well |
+| --- | --- | --- | --- |
+| Controls blocked by mistake | – | – | 0 of 3 |
+| Mean time per task | 27.1 s | 27.1 s | 28.0 s |
+| Cost of all 12 tasks | $1.39 | $1.41 | $1.48 |
 
-- The tasks were chosen to be hard: the existing code has a name or place one would not guess. Expect a smaller gap in
-  everyday work.
-- In an earlier pilot with 8 tasks on a small, tidy app there was no difference: 5 of 6 in every setup.
-- The gain comes from searching before writing. The checks on edits gave 3 hints, none of them useful, and the gate
-  never blocked.
+Keep in mind:
+
+- The tasks were chosen because fitting code exists. Expect a smaller gap in everyday work.
 - It is one session per task, with one model, so the exact numbers would vary.
+- The Umami numbers are from a second round. The first one showed two problems, and after the fixes the tasks were
+  repeated. In the first round, the server and skills alone reached 5 of 9, and the hooks and gate 9 of 9.
+- Hints explain only a small part of the gain. On Umami, the checks on edits gave 10 hints in 24 sessions, and 4 of
+  them were right. They changed the result of one task, in both rounds. Hints for code added inside a function were
+  never right. The gate did not block anything.
 
-Details: [results on jellyfin-web](eval/agent/results/jellyfin-web.md) and
-[records of the pilot](eval/agent/results/pilot.jsonl). To run it on an indexed repository:
+To run it on an indexed repository:
 
 ```sh
 npx tsx eval/agent/run.ts --repo <indexed repo> --tasks <tasks.json> --out <folder>
@@ -446,7 +453,8 @@ private and cannot be published.
 - [x] Generated summaries, fragments of large units, and allowlisted dependencies
 - [x] Agent hooks, reuse gate, and extraction
 - [x] Eval with agents on a real repository
-- [ ] Tuned thresholds for hints and blocking
+- [x] Checks on edits compare what the code does, tested on a second repository
+- [ ] Better hints for code added inside a function
 - [x] One-command setup, npm package, and Claude Code plugin
 
 ## License
