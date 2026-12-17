@@ -159,6 +159,45 @@ describe('daemon', () => {
     await expect.poll(() => service.status()).toMatchObject({ staleFiles: 0, lastReport: { filesChanged: 2 } });
   });
 
+  it('indexes edited files before it answers a search, without waiting for the pause', async () => {
+    const { root } = sampleRepo();
+    await start(root, { settleMs: 60_000 });
+    const service = remoteService(root);
+    await service.reindex();
+    const file = path.join(root, 'packages/ui/src/flag.ts');
+    writeFileSync(file, '/** Country flag emoji. */\nexport function flagEmoji(iso: string): string { return iso; }\n');
+    await request(socketPath(root), { op: 'changed', file }, 1000);
+    expect((await service.find({ intent: 'country flag emoji' }))[0]?.name).toBe('flagEmoji');
+  });
+
+  it('answers a search from the index it has when an update takes long or fails', async () => {
+    const { root } = sampleRepo();
+    const embedder = new HashEmbedder(64);
+    let update: () => Promise<Float32Array[]> = () => new Promise(() => undefined);
+    let isReady = false;
+    const slow = {
+      dims: 64,
+      embedQuery: (text: string) => embedder.embedQuery(text),
+      embedDocuments: (texts: readonly string[]) => (isReady ? update() : embedder.embedDocuments(texts)),
+    };
+    await start(root, { settleMs: 60_000, embedder: slow });
+    const service = remoteService(root);
+    await service.reindex();
+    isReady = true;
+    const query = { intent: 'humanize duration milliseconds' };
+    const edit = async (name: string): Promise<void> => {
+      const file = path.join(root, `packages/ui/src/${name}.ts`);
+      writeFileSync(file, `export function ${name}(a: string): string { return a; }\n`);
+      await request(socketPath(root), { op: 'changed', file }, 1000);
+    };
+    update = () => Promise.reject(new Error('model failed'));
+    await edit('broken');
+    expect((await service.find(query))[0]?.name).toBe('humanizeMs');
+    update = () => new Promise(() => undefined);
+    await edit('stuck');
+    expect((await service.find(query))[0]?.name).toBe('humanizeMs');
+  });
+
   it('takes over the socket of a daemon that died', async () => {
     const { root } = sampleRepo();
     const first = await start(root);

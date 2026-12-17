@@ -37,8 +37,7 @@ Plans: `docs/superpowers/plans/`.
    code (whole functions 70%, code added inside a function 65%); raising that is open. Data from six repositories is
    used up for tuning (jellyfin-web, Umami, Excalidraw, Documenso, Outline, Mastodon), so test on others. `hooks.mode`
    stays `advise` and the limits stay at 0.6 and 0.85.
-   Two known weak spots: 0.1.5 misses copies of very short functions (few names in common), and an index update after
-   1.5 s can still delay the check of the next edit.
+   Known weak spot: copies of very short functions are missed (few names in common).
    Code without a name is compared by its names only: meaning says which feature it belongs to, not what it copies.
    Equal names are no reason to block: in jellyfin-web many functions called `showEditor` do different jobs.
    The hook keeps errors to itself, so look at `hookErrors` in an eval before judging the hints.
