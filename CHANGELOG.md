@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+No change to the tool. The README now shows the results of a test on a large app: Claude reused existing code in 11 of
+12 tasks with the server and the skills, and in 5 of 12 without them. It also says what did not work yet.
+
 ## 0.1.2
 
 - `init` adds the two skills for Codex as well, and for VS Code with the new option `--vscode`. Cursor already reads
